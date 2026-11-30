@@ -66,14 +66,19 @@ def sign_manifest(source, destination, log):
     run([jtool('java'), '-cp', ROOT/'build/tools', 'SignManifest', source, destination, ROOT/'assets/release-cert.der'], log, signing_env(True))
 
 def package_unsigned(source, patched, client_dex, certificate, destination):
-    rewritten = {p.name: p for p in patched.iterdir() if p.is_file()}
+    rewritten = {path.relative_to(patched).as_posix(): path
+                 for path in patched.rglob('*') if path.is_file()}
+    dex_entries = {name for name in rewritten if re.fullmatch(r'classes(\d*)\.dex', name)}
+    xml_entries = set(rewritten) - dex_entries - {'AndroidManifest.xml'}
     with zipfile.ZipFile(source) as original:
         original_names = set(original.namelist())
         replaced = set(rewritten) & original_names
         added = set(rewritten) - original_names
-        if (not 2 <= len(replaced) <= 5 or 'AndroidManifest.xml' not in replaced
-                or any(not re.fullmatch(r'classes(\d*)\.dex', name)
-                       for name in set(rewritten) - {'AndroidManifest.xml'})):
+        if ('AndroidManifest.xml' not in replaced
+                or not 1 <= len(dex_entries & original_names) <= 5
+                or not xml_entries <= original_names
+                or any(not re.fullmatch(r'res/(?:[A-Za-z0-9_$.-]+/)*[A-Za-z0-9_$.-]+\.xml', name)
+                       or '..' in name for name in xml_entries)):
             raise ValueError('Unexpected patched APK entries')
         last_dex = max(int(m[1] or '1') for name in original_names
                        if (m := re.fullmatch(r'classes(\d*)\.dex', name)))
@@ -102,19 +107,19 @@ def build(variant, code, name, unsigned_only=False):
     selection = json.loads((ROOT/'selection.json').read_text())
     with (out/'build.log').open('wb') as log:
         compile_tools(log)
-        recovery_receipt = out/'playback-capability.txt'
+        recovery_receipt = out/'playback-client-api.txt'
         run([jtool('java'), '-Xmx2g', '-cp', tool_classpath(), 'CheckRecoveryContract', source, recovery_receipt], log)
-        recovery_capability = recovery_receipt.read_text(encoding='utf-8').strip()
-        if recovery_capability not in {'supported', 'unavailable'}:
-            raise ValueError('Unexpected optional playback capability receipt')
-        recovery_available = recovery_capability == 'supported'
+        playback_client_api = recovery_receipt.read_text(encoding='utf-8').strip()
+        if playback_client_api not in {'getPlayerClientName', 'getLastSpoofedClientName'}:
+            raise ValueError('Unexpected playback client API receipt')
         generated = out/'generated/com/sylong/bluem/update/BuildConfig.java'
         generated.parent.mkdir(parents=True, exist_ok=True)
         url = 'http://127.0.0.1:8873/blue-m-stable.json' if qa else CHANNEL_URL
         upstream_url = 'http://127.0.0.1:8873/patches-list.json' if qa else 'https://raw.githubusercontent.com/MorpheApp/morphe-patches/main/patches-list.json'
         generated.write_text('package com.sylong.bluem.update;\npublic final class BuildConfig {\n' +
             f' public static final boolean QA = {str(qa).lower()};\n public static final String CHANNEL_URL = "{url}";\n' +
-            f' public static final boolean RECOVERY_AVAILABLE = {str(recovery_available).lower()};\n' +
+            ' public static final boolean RECOVERY_AVAILABLE = true;\n' +
+            f' public static final String PLAYBACK_CLIENT_API = "{playback_client_api}";\n' +
             f' public static final String UPSTREAM_URL = "{upstream_url}";\n' +
             f' public static final String PATCHES_VERSION = "{selection["patches_version"]}";\n' +
             f' public static final String YOUTUBE_VERSION = "{selection["youtube_version"]}";\n}}\n', encoding='utf-8')

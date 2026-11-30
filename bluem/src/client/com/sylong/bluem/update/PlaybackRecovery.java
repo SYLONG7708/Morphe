@@ -97,7 +97,11 @@ public final class PlaybackRecovery {
     }
     private static String actualClient() {
         try {
-            String friendly = String.valueOf(call(STREAMS, "getLastSpoofedClientName"));
+            String friendly = String.valueOf(call(STREAMS, BuildConfig.PLAYBACK_CLIENT_API));
+            String signedInSuffix = " Signed in";
+            if (friendly.endsWith(signedInSuffix)) {
+                friendly = friendly.substring(0, friendly.length() - signedInSuffix.length());
+            }
             for (String name : order()) {
                 Object value = client(name);
                 if (friendly.equals(value.getClass().getField("friendlyName").get(value))) return name;

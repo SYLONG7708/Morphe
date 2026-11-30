@@ -18,6 +18,7 @@ class PackageUnsignedTest(unittest.TestCase):
             'classes2.dex': b'original secondary dex',
             'classes3.dex': b'unchanged dex',
             'resources.arsc': b'original resources',
+            'res/general.xml': b'original preference resource',
             'lib/arm64-v8a/libexample.so': b'original native code',
             'META-INF/services/example.Provider': b'original provider',
             'META-INF/CERT.RSA': b'old signature',
@@ -38,7 +39,9 @@ class PackageUnsignedTest(unittest.TestCase):
 
     def package(self):
         for name, data in self.changes.items():
-            (self.patched / name).write_bytes(data)
+            destination = self.patched / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
         return package_unsigned(self.source, self.patched, self.client, self.certificate, self.destination)
 
     def check_contents(self, client_index):
@@ -63,6 +66,16 @@ class PackageUnsignedTest(unittest.TestCase):
                              'classes4.dex': b'first overflow', 'classes5.dex': b'second overflow'})
         self.package()
         self.check_contents(6)
+
+    def test_replaces_existing_preference_xml_without_renaming_resource(self):
+        self.changes['res/general.xml'] = b'preference default changed'
+        self.package()
+        self.check_contents(4)
+
+    def test_unknown_preference_resource_rejected(self):
+        self.changes['res/unknown.xml'] = b'unexpected'
+        with self.assertRaisesRegex(ValueError, 'Unexpected patched APK entries'):
+            self.package()
 
     def test_extra_non_dex_entry_rejected(self):
         self.changes['unexpected.txt'] = b'unexpected'

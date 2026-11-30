@@ -88,10 +88,12 @@ def prepare(local=False):
         build.run([build.jtool('javac'), '-d', ROOT/'build/tools', ROOT/'src/tools/SignManifest.java'], log)
         build.sign_manifest(READY/'blue-m-stable.json', READY/'blue-m-stable.json.sig', log)
     write(READY/'plan.json', plan)
-    notes = f'''藍色 M 版本判斷、下載重試及 TLS 相容修正
+    notes = f'''藍色 M 穩定版
 
 YouTube {plan['selection']['youtube_version']} / Morphe patches {plan['selection']['patches_version']} / 官方 MicroG {plan['microg_version']}。
 
+- 子母畫面預設關閉，可從藍色 M 設定手動開啟。已儲存的選擇會沿用。
+- 發布前核對原生子母畫面預設值、播放自動復原與影視直播橋接所需介面。
 - 以版號、簽章、SHA-256、Android／ABI 及修復版本共同判斷更新；同版不同檔案、本機版本較新及不相容版本均明確提示。
 - 安裝完成後立即重新取得簽署頻道，修正舊快取造成延後取得最新版本的問題。
 - 取消後主動重新下載會解除舊的延後安裝計時，驗證完成後可選擇「安裝更新」。
