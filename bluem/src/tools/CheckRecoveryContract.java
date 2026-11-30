@@ -5,7 +5,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
 
-/** Detect optional playback support in the already verified upstream APK. */
+/** Require the playback and TV bridge interfaces in the verified upstream APK. */
 public final class CheckRecoveryContract {
     public static void main(String[] args) throws Exception {
         Map<String, ClassDef> classes = new HashMap<>();
@@ -17,23 +17,12 @@ public final class CheckRecoveryContract {
                     if (type.getType().startsWith("Lapp/morphe/extension/")) classes.put(type.getType(), type);
             }
         }
-        boolean supported = true;
-        try {
-            checkLegacyInterfaces(classes);
-        } catch (MissingUpstreamApi incompatible) {
-            if (args.length < 2) throw incompatible;
-            supported = false;
-            System.out.println("Optional playback adapters unavailable: " + incompatible.getMessage());
-        }
-        if (args.length >= 2) {
-            Files.writeString(Path.of(args[1]), supported ? "supported" : "unavailable");
-        }
-        if (supported) System.out.println("Recovery API contract: PASS");
+        String clientApi = checkInterfaces(classes);
+        if (args.length >= 2) Files.writeString(Path.of(args[1]), clientApi);
+        System.out.println("Playback recovery and TV bridge API contract PASS: " + clientApi);
     }
-    private static final class MissingUpstreamApi extends IllegalStateException {
-        MissingUpstreamApi(String message) { super(message); }
-    }
-    static void checkLegacyInterfaces(Map<String, ClassDef> classes) {
+
+    static String checkInterfaces(Map<String, ClassDef> classes) {
         String video = "youtube/patches/VideoInformation";
         method(classes, video, "getVideoTime", "J");
         method(classes, video, "getVideoLength", "J");
@@ -52,8 +41,10 @@ public final class CheckRecoveryContract {
         method(classes, "shared/spoof/SpoofVideoStreamsPatch", "getPreferredClient", "Lapp/morphe/extension/shared/spoof/ClientType;");
         method(classes, "shared/spoof/js/JavaScriptEngineSupport", "supportsJavaScriptEngine", "Z");
         method(classes, "shared/spoof/js/JavaScriptEngineSupport", "setDeviceSupportsJsEngine", "V", "Z");
-        method(classes, "shared/spoof/requests/StreamingDataRequest", "getLastSpoofedClientName", "Ljava/lang/String;");
         String request = "shared/spoof/requests/StreamingDataRequest";
+        String clientApi = hasPublicMethod(classes, request, "getPlayerClientName", "Ljava/lang/String;", 9)
+                ? "getPlayerClientName" : "getLastSpoofedClientName";
+        method(classes, request, clientApi, "Ljava/lang/String;");
         String proto = "shared/innertube/PlayerResponseOuterClass$";
         method(classes, request, "fetchRequest", "V", "Ljava/lang/String;", "Ljava/util/Map;");
         method(classes, request, "getRequestForVideoId", "Lapp/morphe/extension/"+request+";", "Ljava/lang/String;");
@@ -70,10 +61,13 @@ public final class CheckRecoveryContract {
         instanceMethod(classes, proto+"Format", "getUrl", "Ljava/lang/String;");
         instanceMethod(classes, proto+"Format", "getMimeType", "Ljava/lang/String;");
         field(classes, "shared/spoof/ClientType", "userAgent", 1);
+        field(classes, "shared/spoof/ClientType", "friendlyName", 1);
+        field(classes, "shared/spoof/ClientType", "requireJS", 1);
         for (String field : List.of("TV_SABR", "ANDROID_CREATOR", "TV_SIMPLY", "VISIONOS_1_02"))
             field(classes, "shared/spoof/ClientType", field);
         field(classes, "youtube/settings/Settings", "SPOOF_VIDEO_STREAMS");
         field(classes, "youtube/settings/Settings", "SPOOF_VIDEO_STREAMS_CLIENT_TYPE");
+        return clientApi;
     }
     static void method(Map<String, ClassDef> classes, String cls, String name, String returns, String... params) {
         publicMethod(classes, cls, name, returns, 9, params);
@@ -82,12 +76,19 @@ public final class CheckRecoveryContract {
         publicMethod(classes, cls, name, returns, 1, params);
     }
     static void publicMethod(Map<String, ClassDef> classes, String cls, String name, String returns, int flags, String... params) {
+        if (!hasPublicMethod(classes, cls, name, returns, flags, params))
+            throw new IllegalStateException("Upstream API changed: " + cls + "/" + name);
+    }
+    static boolean hasPublicMethod(Map<String, ClassDef> classes, String cls, String name, String returns,
+                                   int flags, String... params) {
         ClassDef type = classes.get("Lapp/morphe/extension/" + cls + ";");
-        if (type != null) for (Method m : type.getMethods())
+        if (type == null) return false;
+        for (Method m : type.getMethods()) {
             if (m.getName().equals(name) && m.getReturnType().equals(returns)
                     && m.getParameterTypes().toString().equals(Arrays.asList(params).toString())
-                    && (m.getAccessFlags() & 9) == flags) return;
-        throw new MissingUpstreamApi("Upstream API changed: " + cls + "/" + name);
+                    && (m.getAccessFlags() & 9) == flags) return true;
+        }
+        return false;
     }
     static void field(Map<String, ClassDef> classes, String cls, String name) {
         field(classes, cls, name, 9);
@@ -98,6 +99,6 @@ public final class CheckRecoveryContract {
             for (Field f : type.getFields()) if (f.getName().equals(name) && (f.getAccessFlags() & 9) == flags) return;
             type = classes.get(type.getSuperclass());
         }
-        throw new MissingUpstreamApi("Upstream field changed: " + cls + "/" + name);
+        throw new IllegalStateException("Upstream field changed: " + cls + "/" + name);
     }
 }

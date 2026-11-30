@@ -12,8 +12,9 @@ public final class CheckUpdateContract {
   Map<String,String> routes=Map.of("open","Lcom/sylong/bluem/update/StartupSupport;->open",
     "checkForMicroGUpdate","Lcom/sylong/bluem/update/StandaloneUpdates;->checkMicroG",
     "openGmsCoreDisableBatteryOptimizationsIntent","Lcom/sylong/bluem/update/StartupSupport;->openBatterySettings");
-  int checked=0,mainHooks=0,tlsHooks=0;boolean setup=false,liveClass=false;
+  int checked=0,mainHooks=0,tlsHooks=0,pipProviders=0;boolean setup=false,liveClass=false;
   try(ZipFile zip=new ZipFile(args[0])){
+   PipDefaults.verifyResources(zip);
    for(String service:List.of("com.google.protobuf.GeneratedExtensionRegistryLoader","io.grpc.LoadBalancerProvider","io.grpc.NameResolverProvider","kotlinx.coroutines.CoroutineExceptionHandler","kotlinx.coroutines.internal.MainDispatcherFactory"))
     require(zip.getEntry("META-INF/services/"+service)!=null,"Original service loader entry missing: "+service);
    for(ZipEntry e:Collections.list(zip.entries())){
@@ -21,6 +22,10 @@ public final class CheckUpdateContract {
     DexBackedDexFile dex=DexBackedDexFile.fromInputStream(null,new BufferedInputStream(zip.getInputStream(e)));
     for(ClassDef c:dex.getClasses()){
      boolean tlsGuard=PatchApk.isTlsGuard(c);
+     if(PipDefaults.isProvider(c)){
+      PipDefaults.verifyRuntime(c);
+      pipProviders++;
+     }
      if(c.getType().equals("Lcom/sylong/bluem/update/SetupActivity;"))setup=true;
      if(c.getType().equals("Lcom/sylong/bluem/live/LiveResolveService;"))liveClass=true;
      for(Method m:c.getMethods()){
@@ -50,12 +55,16 @@ public final class CheckUpdateContract {
     }
    }
    AndroidManifestBlock manifest=AndroidManifestBlock.load(zip.getInputStream(zip.getEntry("AndroidManifest.xml")));
-   int qa=0,liveServices=0;boolean revision=false,setupManifest=false,liveMetadata=false;
+   int qa=0,liveServices=0;boolean revision=false,setupManifest=false,liveMetadata=false,manualPip=false;
    Iterator<?> children=manifest.getApplicationElement().getElements();
    while(children.hasNext()){
     ResXmlElement element=(ResXmlElement)children.next();ResXmlAttribute name=element.searchAttributeByResourceId(android.R.attr.name);
     if(name==null)continue;String n=name.getDataAsString();
     if("com.sylong.bluem.update.QaReceiver".equals(n))qa++;
+    if("com.google.android.apps.youtube.app.watchwhile.MainActivity".equals(n)){
+     ResXmlAttribute capability=element.searchAttributeByResourceId(android.R.attr.supportsPictureInPicture);
+     manualPip=capability!=null&&capability.getDataAsBoolean();
+    }
     if("com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(n))revision="11".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.LIVE_BRIDGE".equals(n))liveMetadata="1".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.live.LiveResolveService".equals(n)){
@@ -68,7 +77,8 @@ public final class CheckUpdateContract {
    require(qa==(Boolean.parseBoolean(args[1])?1:0),"QA receiver exposure mismatch");
    require(revision&&setupManifest&&setup&&checked==3&&mainHooks==1&&tlsHooks==2,"Incomplete startup/update/TLS contract");
    require(liveClass&&liveMetadata&&liveServices==1,"Incomplete authenticated TV live bridge");
+   require(pipProviders==1&&manualPip,"Incomplete PiP default and opt-in contract");
   }
-  System.out.println("In-app update contract PASS: 3 native routes, 2 safe TLS backends, no browser/exit, one startup hook, private setup, revision 11, original services, authenticated TV live bridge, QA boundary");
+  System.out.println("In-app update contract PASS: 3 native routes, 2 safe TLS backends, no browser/exit, one startup hook, private setup, revision 11, original services, authenticated TV live bridge, PiP defaults off with opt-in, QA boundary");
  }
 }

@@ -18,7 +18,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
 
-/** Hooks the activity and routes MicroG setup into the signed in-app updater. */
+/** Applies the Blue M defaults, startup hooks, and signed in-app updater. */
 public final class PatchApk {
     static final String MAIN = "Lcom/google/android/apps/youtube/app/watchwhile/MainActivity;";
     static final String GMS = "Lapp/morphe/extension/shared/patches/GmsCoreSupportPatch;";
@@ -96,7 +96,8 @@ public final class PatchApk {
             AndroidManifestBlock m = AndroidManifestBlock.load(apk.getInputStream(apk.getEntry("AndroidManifest.xml")));
             patchManifest(m, Integer.parseInt(args[2]), args[3], Boolean.parseBoolean(args[4]));
             try (OutputStream manifestOut = Files.newOutputStream(out.resolve("AndroidManifest.xml"))) { m.writeBytes(manifestOut); }
-            int hits = 0, gmsHooks = 0, tlsHooks = 0, tlsClasses = 0;
+            PipDefaults.patchResources(apk, out);
+            int hits = 0, gmsHooks = 0, tlsHooks = 0, tlsClasses = 0, pipProviders = 0;
             int nextDexIndex = 1;
             for (ZipEntry entry : Collections.list(apk.entries())) {
                 String name = entry.getName();
@@ -115,10 +116,19 @@ public final class PatchApk {
                 for (ClassDef main : dex.getClasses()) {
                 boolean tlsGuard = isTlsGuard(main);
                 if (tlsGuard) tlsClasses++;
-                if (!main.getType().equals(MAIN) && !main.getType().equals(GMS) && !tlsGuard) { replacements.add(main); continue; }
+                boolean pipProvider = PipDefaults.isProvider(main);
+                if (!main.getType().equals(MAIN) && !main.getType().equals(GMS) && !tlsGuard && !pipProvider) {
+                    replacements.add(main);
+                    continue;
+                }
+                Method pipDefault = pipProvider ? PipDefaults.patchRuntime(main) : null;
+                if (pipProvider) pipProviders++;
                 List<Method> methods = new ArrayList<>();
                 for (Method method : main.getMethods()) {
-                    if (tlsGuard && method.getImplementation() != null) {
+                    if (method.equals(pipDefault)) {
+                        methods.add(pipDefault);
+                        changed = true;
+                    } else if (tlsGuard && method.getImplementation() != null) {
                         MutableMethodImplementation body = new MutableMethodImplementation(method.getImplementation());
                         boolean rewrittenTls = false;
                         for (int i = 0; i < body.getInstructions().size(); i++) {
@@ -171,6 +181,7 @@ public final class PatchApk {
                         dex.getOpcodes(), replacements);
                 System.out.println("Patched update/startup hooks in " + entry.getName());
             }
+            if (pipProviders != 1) throw new IllegalStateException("Expected one native PiP default provider, got " + pipProviders);
             if (hits != 1) throw new IllegalStateException("Expected one lifecycle hook, got " + hits);
             if (gmsHooks != 3) throw new IllegalStateException("Expected three MicroG startup hooks, got " + gmsHooks);
             if (tlsClasses != 2 || tlsHooks != 2) throw new IllegalStateException("Expected two TLS guard backends; got classes="+tlsClasses+" calls="+tlsHooks);
