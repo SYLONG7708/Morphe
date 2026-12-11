@@ -44,6 +44,14 @@ public final class UpdatePolicy {
                 && item.sha256.equals(installedHash);
     }
 
+    public enum InstallSourceAction { INSTALL, WAIT, EXPLAIN }
+
+    /** Android authorizes the install source. Only an explicit request should offer Settings. */
+    public static InstallSourceAction installSourceAction(boolean authorized, boolean requestedByUser) {
+        if (authorized) return InstallSourceAction.INSTALL;
+        return requestedByUser ? InstallSourceAction.EXPLAIN : InstallSourceAction.WAIT;
+    }
+
     public enum InstallReadback { VERIFIED, SUPERSEDED, MISMATCH }
 
     public static InstallReadback classifyInstallReadback(Item item, long code, String versionName,

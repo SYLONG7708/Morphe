@@ -16,6 +16,14 @@ public final class PolicySelfTest {
         UpdatePolicy.Release r = UpdatePolicy.verify(valid, sig, cert, 0, false);
         check(r.sequence >= 2026092402L && r.items.size() == 2, "signed production release accepted");
         check(r.items.get(0).pkg.equals(UpdatePolicy.MICROG), "MicroG is the first candidate on fresh setup");
+        check(UpdatePolicy.installSourceAction(false, false) == UpdatePolicy.InstallSourceAction.WAIT,
+            "fresh automatic update caches and waits without requesting Android Settings");
+        check(UpdatePolicy.installSourceAction(false, true) == UpdatePolicy.InstallSourceAction.EXPLAIN,
+            "requested install can explain source permission inside the app");
+        check(UpdatePolicy.installSourceAction(true, false) == UpdatePolicy.InstallSourceAction.INSTALL,
+            "authorized automatic update still uses the system installer");
+        check(UpdatePolicy.installSourceAction(true, true) == UpdatePolicy.InstallSourceAction.INSTALL,
+            "authorized requested update does not reopen source Settings");
         check(!UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 4), "higher APK code cannot restore legacy JS-only recovery");
         check(!UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 0), "missing recovery metadata cannot replace repaired APK");
         check(!UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 5), "legacy sandbox and reload behavior cannot replace revision 6");

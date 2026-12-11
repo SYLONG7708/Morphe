@@ -27,9 +27,9 @@ public final class SetupActivity extends Activity {
         page.setPadding(pad,pad,pad,pad); page.setBackgroundColor(Color.rgb(20,23,30));
         TextView title = new TextView(this); title.setText("藍色 M 初次設定"); title.setTextSize(26); title.setTextColor(Color.WHITE);
         page.addView(title);
-        TextView message = new TextView(this); message.setText("YouTube 需要 MicroG 服務才能啟動。\n\n會自動檢查並下載 MicroG。若 Android 要求安裝許可，請依系統畫面操作。");
+        TextView message = new TextView(this); message.setText("YouTube 需要 MicroG 服務才能啟動。\n\n藍色 M 會自動下載 MicroG。下載後可點「安裝 MicroG」，並依畫面提示完成安裝。");
         message.setTextSize(18); message.setTextColor(Color.LTGRAY); message.setPadding(0,pad,0,pad); page.addView(message);
-        Button download = new Button(this); download.setText("重新檢查 MicroG");
+        Button download = new Button(this); download.setText("安裝 MicroG");
         download.setOnClickListener(v -> StandaloneUpdates.openMicroGUpdate(this,"microg")); page.addView(download);
         Button settings = new Button(this); settings.setText("已安裝但被停用：開啟服務設定");
         settings.setOnClickListener(v -> StartupSupport.openAppSettings(this));page.addView(settings);
