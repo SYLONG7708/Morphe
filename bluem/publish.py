@@ -99,7 +99,7 @@ YouTube {plan['selection']['youtube_version']} / Morphe patches {plan['selection
 - 啟動時優先檢查簽署頻道，閒置時自動下載相容新版。
 - 裝置已安裝同簽章的較高版本時，會清理過期的下載紀錄並繼續檢查。
 - 統一車機與雲端的 Android 9 共用版本選擇，避免誤報只適用較新 Android 的版本。
-- MicroG 與藍色 M 更新在程式內下載，顯示百分比及已下載 MB；支援取消、背景返回與中斷後重試。
+- GitHub 支援分段時並行下載藍色 M 與 MicroG，依序合併後再次驗證整份 APK。需要時以一般下載接續，並顯示進度。
 - 下載完成驗證 SHA-256、簽章、套件與版本，再自動交給 Android 安裝。支援的裝置會直接完成自我更新。
 - 缺少 MicroG 時顯示原生初次設定頁，取代開啟網頁並結束程式的舊流程。
 - 修正缺少 MicroG 時 HTTPS 被全域 SSL guard 阻擋，下載仍保留平台憑證與主機名驗證。

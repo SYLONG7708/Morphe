@@ -215,17 +215,26 @@ public final class UpdatePolicy {
         return qa && "http".equals(url.getProtocol()) && "127.0.0.1".equals(url.getHost()) && url.getPort() == 8873;
     }
     public static HttpURLConnection connect(String address, boolean qa) throws Exception {
+        return connect(address, qa, null);
+    }
+    public static HttpURLConnection connectRange(String address, boolean qa, long start, long end) throws Exception {
+        return connect(address, qa, "bytes=" + start + "-" + end);
+    }
+    private static HttpURLConnection connect(String address, boolean qa, String range) throws Exception {
         URL url = allowedUrl(address, qa);
         for (int redirects = 0; redirects < 6; redirects++) {
             HttpURLConnection c = (HttpURLConnection) url.openConnection();
             configureHttps(c);
             c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(12000);
-            c.setReadTimeout(20000);
+            c.setConnectTimeout(range == null ? 12000 : 8000);
+            c.setReadTimeout(range == null ? 20000 : 8000);
+            if (range != null) c.setRequestProperty("Range", range);
             c.setUseCaches(false);
             c.setRequestProperty("User-Agent", "BlueM-StandaloneUpdater/1");
             c.setRequestProperty("Accept-Encoding", "identity");
-            int status = c.getResponseCode();
+            int status;
+            try { status = c.getResponseCode(); }
+            catch (IOException error) { c.disconnect(); throw error; }
             if (status >= 300 && status <= 399) {
                 String next = c.getHeaderField("Location");
                 c.disconnect();
@@ -233,7 +242,10 @@ public final class UpdatePolicy {
                 url = allowedUrl(new URL(url, next).toString(), qa);
                 continue;
             }
-            if (status != 200) { c.disconnect(); throw new IOException("HTTP " + status); }
+            if (status != 200 && !(range != null && status == HttpURLConnection.HTTP_PARTIAL)) {
+                c.disconnect();
+                throw new IOException("HTTP " + status);
+            }
             return c;
         }
         throw new IOException("Too many redirects");

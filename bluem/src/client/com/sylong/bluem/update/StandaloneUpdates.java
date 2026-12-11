@@ -9,12 +9,10 @@ import android.provider.Settings;
 import android.util.Log;
 import java.io.*;
 import java.lang.ref.WeakReference;
-import java.net.HttpURLConnection;
 import org.json.JSONObject;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Self-contained updater; no Manager, overlay permission, service or patching on the car. */
 public final class StandaloneUpdates implements Application.ActivityLifecycleCallbacks {
@@ -25,13 +23,12 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     private final SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final AtomicBoolean cancelled = new AtomicBoolean();
     private WeakReference<Activity> current = new WeakReference<>(null);
     private boolean resumed;
     private boolean checkOnOpen = true;
     private volatile boolean busy, downloading;
     private boolean manualCheck;
-    private volatile HttpURLConnection activeConnection;
+    private ApkTransfer activeTransfer;
     private long lastCheck, dismissedUntil;
     private long nextCheck;
     private int checkFailures;
@@ -425,15 +422,16 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         progress.setMessage(message);
     }
     private void cancelDownload() {
-        cancelled.set(true);
-        HttpURLConnection connection = activeConnection;
-        if (connection != null) workerCancel.execute(connection::disconnect);
+        ApkTransfer transfer = activeTransfer;
+        if (transfer != null) workerCancel.execute(transfer::cancel);
     }
     private final ExecutorService workerCancel = Executors.newSingleThreadExecutor();
     private void download(UpdatePolicy.Item item) {
         if (downloading || activity() == null) return;
         prefs.edit().remove("install_retry_after").remove("permission_prompt_after").apply();
-        downloading = true; cancelled.set(false); progressLabel = item.label; progressValue = 0;
+        ApkTransfer transfer = new ApkTransfer(item.url, item.size, BuildConfig.QA);
+        activeTransfer = transfer;
+        downloading = true; progressLabel = item.label; progressValue = 0;
         progressStage = null; progressBytes = 0; progressTotal = item.size;
         showProgress();
         worker.execute(() -> {
@@ -443,32 +441,25 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                     File temp = new File(directory(), item.sha256 + ".part");
                     if (temp.exists() && !temp.delete()) throw new IOException("Cannot reset incomplete download");
                     UpdatePolicy.require(directory().getUsableSpace() > item.size + 64L * 1024 * 1024, "Insufficient storage");
-                    HttpURLConnection c = UpdatePolicy.connect(item.url, BuildConfig.QA);
-                    activeConnection = c;
                     try {
-                        long advertised = c.getContentLengthLong();
-                        UpdatePolicy.require(advertised == -1 || advertised == item.size, "Wrong download size");
-                        try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(temp)) {
-                            byte[] buffer = new byte[131072]; long total = 0; int last = -1;
-                            for (int n; (n = in.read(buffer)) != -1;) {
-                                if (cancelled.get()) throw new InterruptedIOException("Cancelled");
-                                total += n; UpdatePolicy.require(total <= item.size, "Oversized APK");
-                                out.write(buffer, 0, n);
-                                int percent = (int) (total * 100 / item.size);
-                                if (percent != last) {
-                                    last = percent; long downloadedBytes = total;
-                                    main.post(() -> { progressValue = percent; progressBytes = downloadedBytes; showProgress(); });
-                                }
-                            }
-                            out.getFD().sync();
-                        }
+                        long began = SystemClock.elapsedRealtime();
+                        int[] lastPercent = {-1};
+                        String mode = transfer.download(temp, bytes -> {
+                            int percent = (int) (bytes * 100 / item.size);
+                            if (percent == lastPercent[0]) return;
+                            lastPercent[0] = percent;
+                            main.post(() -> { progressValue = percent; progressBytes = bytes; showProgress(); });
+                        });
+                        Log.i(TAG, "APK_TRANSFER " + item.pkg + " mode=" + mode + " bytes=" + item.size
+                            + " elapsed_ms=" + (SystemClock.elapsedRealtime() - began));
                         main.post(() -> { progressStage = "下載完成，正在驗證檔案與簽章…"; showProgress(); });
                         verifyArchive(temp, item);
-                        if (cancelled.get()) throw new InterruptedIOException("Cancelled");
+                        if (transfer.isCancelled()) throw new InterruptedIOException("Cancelled");
                         if (!temp.renameTo(target)) throw new IOException("Cannot save APK");
-                    } finally { activeConnection = null; c.disconnect(); temp.delete(); }
+                    } finally { temp.delete(); }
                 }
                 verifyArchive(target, item);
+                if (transfer.isCancelled()) throw new InterruptedIOException("Cancelled");
                 prefs.edit().putString("ready_package", item.pkg).putString("ready_file", target.getName())
                     .remove("installer_launched").remove("waiting_permission").commit();
                 Log.i(TAG, "APK_VERIFIED " + item.pkg + " " + item.code);
@@ -480,7 +471,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                     finishProgress();
                     nextCheck = SystemClock.elapsedRealtime() + 300000;
                     prefs.edit().putString("update_status", "download_retry_later").apply();
-                    if (cancelled.get()) { snooze(); return; }
+                    if (transfer.isCancelled()) { snooze(); return; }
                     String reason = !PlaybackRecovery.online(app) ? "網路已中斷，連線恢復後可重新下載。" :
                         e.getMessage() != null && e.getMessage().contains("Insufficient storage") ? "儲存空間不足，請騰出空間後重試。" :
                         e instanceof SecurityException ? "下載檔案未通過安全驗證，未安裝。請重新下載。" : "下載未完成，請檢查網路後重試。";
@@ -491,6 +482,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     }
     private void finishProgress() {
         downloading = false;
+        activeTransfer = null;
         dismissLaunchCheck();
         if (progress != null) { progress.dismiss(); progress = null; }
     }

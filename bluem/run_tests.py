@@ -12,6 +12,8 @@ def main():
     with (ROOT/'build/policy-tests.log').open('wb') as log:
         build.run([build.jtool('javac'), '-encoding', 'UTF-8', '-cp', jar, '-d', out,
                    ROOT/'src/client/com/sylong/bluem/update/UpdatePolicy.java',
+                   ROOT/'src/client/com/sylong/bluem/update/ApkTransfer.java',
+                   ROOT/'src/tests/ApkTransferTest.java',
                    ROOT/'src/client/com/sylong/bluem/update/TlsCompatibility.java',
                    ROOT/'src/client/com/sylong/bluem/update/RecoveryPolicy.java',
                    ROOT/'src/client/com/sylong/bluem/update/PlaybackSignals.java',
@@ -24,6 +26,7 @@ def main():
                    ROOT/'src/tests/PlaybackSignalsTest.java'], log)
         build.run([build.jtool('java'), '-cp', str(out)+os.pathsep+str(jar), 'PolicySelfTest',
                    ROOT/'test-fixtures', ROOT/'assets/release-cert.der'], log)
+        build.run([build.jtool('java'), '-cp', str(out)+os.pathsep+str(jar), 'ApkTransferTest'], log)
         build.run([build.jtool('java'), '-cp', out, 'RecoveryPolicyTest'], log)
         build.run([build.jtool('java'), '-cp', out, 'PlaybackSignalsTest'], log)
         build.run([build.jtool('java'), '-cp', out, 'ClientPolicyTest'], log)
