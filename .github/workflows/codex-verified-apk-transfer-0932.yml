@@ -1,0 +1,68 @@
+name: Transfer verified Blue M 0932
+on:
+  push:
+    branches: [codex/verified-apk-transfer-0932]
+permissions:
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch and verify the already published APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p transfer
+          curl --fail --silent --show-error --location --retry 2 --max-time 100 --output transfer/BlueM.apk 'https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100932/BlueM-21.23.492-2026100932.apk'
+          echo 'acc25ff5127a6de724960bf7715655ec1c2ad80bc6203c028123d8fda59a0126  transfer/BlueM.apk' | sha256sum -c -
+          split -b 32M -d -a 2 transfer/BlueM.apk transfer/part-
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-bluem-0932-00
+          path: transfer/part-00
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-bluem-0932-01
+          path: transfer/part-01
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-bluem-0932-02
+          path: transfer/part-02
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-bluem-0932-03
+          path: transfer/part-03
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-bluem-0932-04
+          path: transfer/part-04
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-bluem-0932-05
+          path: transfer/part-05
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-bluem-0932-06
+          path: transfer/part-06
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
