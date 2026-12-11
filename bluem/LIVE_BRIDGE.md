@@ -6,7 +6,7 @@
 
 - 套件：`app.morphe.android.youtube`。
 - 明確綁定服務：`com.sylong.bluem.live.LiveResolveService`。
-- Metadata：`com.sylong.bluem.LIVE_BRIDGE=1`；`com.sylong.bluem.UPDATE_CLIENT_REVISION=11`。
+- Metadata：`com.sylong.bluem.LIVE_BRIDGE=1`；`com.sylong.bluem.UPDATE_CLIENT_REVISION=12`。
 - 生產呼叫者：`tw.com.sylong.tvcar`，簽章 SHA-256 `b6f8718ac28ae96e1b76bfe7a8c4687e73d2c4f2dcd187a25c6af9427993a9a0`。
 - QA 建置額外允許 `tw.com.sylong.tvcar.direct` 與本機 debug 公開憑證；生產建置不接受 QA 呼叫者。
 
@@ -20,7 +20,7 @@
 
 `CheckRecoveryContract` 檢查實際 APK 中的 `StreamingDataRequest`、StreamData、PlayerResponse protobuf 與 ClientType 反射 API；任何簽名改變都阻擋建置。`PatchApk` 呼叫 `PatchLiveBridgeManifest.apply`，一般建置會編入全部 `src/client` Java，包含本服務。
 
-`CheckUpdateContract` 另檢查服務類別、唯一 manifest 服務宣告、內播 metadata 及修訂 11。`UpdatePolicy.MIN_RECOVERY_REVISION=11` 與發布清單的 `client.revision=11` 一致。受保護的既有雲端流程負責生產簽章；功能分支及 QA APK 不等同正式發布。
+`CheckUpdateContract` 另檢查服務類別、唯一 manifest 服務宣告、內播 metadata 及修訂 12。`UpdatePolicy.MIN_RECOVERY_REVISION=12` 與發布清單的 `client.revision=12` 一致。受保護的既有雲端流程負責生產簽章；功能分支及 QA APK 不等同正式發布。
 
 ```powershell
 python bluem/cloud.py tools

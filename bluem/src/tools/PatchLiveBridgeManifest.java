@@ -2,18 +2,11 @@ import com.reandroid.arsc.chunk.xml.*;
 import java.nio.file.*;
 import java.io.*;
 import java.util.zip.*;
-import java.util.Iterator;
 
 /** Adds only the explicitly addressed partner service; no activity or private display hooks. */
 public final class PatchLiveBridgeManifest {
     static void apply(AndroidManifestBlock manifest, boolean qa) {
         ResXmlElement app=manifest.getApplicationElement();
-        for(Iterator<?> children=app.getElements();children.hasNext();) {
-            ResXmlElement child=(ResXmlElement)children.next();
-            ResXmlAttribute name=child.searchAttributeByResourceId(android.R.attr.name);
-            if(name!=null && "com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(name.getDataAsString()))
-                child.getOrCreateAndroidAttribute("value",android.R.attr.value).setDataAsString("11");
-        }
         ResXmlElement service=app.newElement("service");
         service.getOrCreateAndroidAttribute("name",android.R.attr.name).setDataAsString("com.sylong.bluem.live.LiveResolveService");
         service.getOrCreateAndroidAttribute("exported",android.R.attr.exported).setValueAsBoolean(true);

@@ -19,7 +19,7 @@ public final class UpdatePolicy {
     public static final int MAX_MANIFEST = 131072;
     public static final int MAX_UPSTREAM = 2 * 1024 * 1024;
     public static final String POLICY = "morphe-recommended-stable";
-    public static final int MIN_RECOVERY_REVISION = 11;
+    public static final int MIN_RECOVERY_REVISION = 12;
     public static boolean preservesRecovery(String pkg, int revision) {
         return MICROG.equals(pkg) || (YOUTUBE.equals(pkg) && revision >= MIN_RECOVERY_REVISION);
     }
@@ -184,7 +184,7 @@ public final class UpdatePolicy {
             require(names.add(item.pkg), "Duplicate package");
             items.add(item);
         }
-        // Install the companion first, so replacing YouTube never loses a queued companion update.
+        // The companion is the first candidate on a fresh installation.
         items.sort((a, b) -> MICROG.equals(a.pkg) ? -1 : 1);
         JSONObject client = root.optJSONObject("client");
         int revision = client != null && client.opt("revision") instanceof Number ? client.optInt("revision", 0) : 0;

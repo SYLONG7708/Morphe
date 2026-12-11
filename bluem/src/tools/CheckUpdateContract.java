@@ -65,7 +65,7 @@ public final class CheckUpdateContract {
      ResXmlAttribute capability=element.searchAttributeByResourceId(android.R.attr.supportsPictureInPicture);
      manualPip=capability!=null&&capability.getDataAsBoolean();
     }
-    if("com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(n))revision="11".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
+    if("com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(n))revision="12".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.LIVE_BRIDGE".equals(n))liveMetadata="1".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.live.LiveResolveService".equals(n)){
      liveServices++;require(element.searchAttributeByResourceId(android.R.attr.exported).getData()!=0,"Partner service must support explicit binding");
@@ -79,6 +79,6 @@ public final class CheckUpdateContract {
    require(liveClass&&liveMetadata&&liveServices==1,"Incomplete authenticated TV live bridge");
    require(pipProviders==1&&manualPip,"Incomplete PiP default and opt-in contract");
   }
-  System.out.println("In-app update contract PASS: 3 native routes, 2 safe TLS backends, no browser/exit, one startup hook, private setup, revision 11, original services, authenticated TV live bridge, PiP defaults off with opt-in, QA boundary");
+  System.out.println("In-app update contract PASS: 3 native routes, 2 safe TLS backends, no browser/exit, one startup hook, private setup, revision 12, original services, authenticated TV live bridge, PiP defaults off with opt-in, QA boundary");
  }
 }

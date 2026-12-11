@@ -231,17 +231,17 @@ def assemble():
         if microg['package'] != 'app.revanced.android.gms' or microg['signer_sha256'] != [MICROG_CERT] or microg['version_name'] != plan['microg_version']:
             raise ValueError('Official MicroG identity changed')
         patched = ROOT/'inputs/youtube-recommended-patched.apk'
-        build.run([build.jtool('java'), '-Xmx4g', '-jar', paths['desktop'], 'patch', source,
-                   '-p', paths['patches'], '--unsigned', '--bytecode-mode=STRIP_SAFE', '-o', patched,
-                   '-r', ROOT/'evidence/patch-result.json'], log, clean_env)
-        result = json.loads((ROOT/'evidence/patch-result.json').read_text())
-        validate_patch_result(result, plan['selection'])
-        (ROOT/'inputs/recommended-base-sha256.txt').write_text(build.digest(patched))
-        build.run([sys.executable, ROOT/'run_tests.py'], log)
-        build.run([sys.executable, '-m', 'unittest', 'test_cloud', 'test_recommended_policy', 'test_build'], log)
         try:
+            build.run([build.jtool('java'), '-Xmx4g', '-jar', paths['desktop'], 'patch', source,
+                       '-p', paths['patches'], '--unsigned', '-o', patched,
+                       '-r', ROOT/'evidence/patch-result.json'], log, clean_env)
+            result = json.loads((ROOT/'evidence/patch-result.json').read_text())
+            validate_patch_result(result, plan['selection'])
+            (ROOT/'inputs/recommended-base-sha256.txt').write_text(build.digest(patched))
+            build.run([sys.executable, ROOT/'run_tests.py'], log)
+            build.run([sys.executable, '-m', 'unittest', 'test_cloud', 'test_recommended_policy', 'test_build'], log)
             build.run([sys.executable, ROOT/'build.py', 'release', '--unsigned', '--code', plan['code']], log, clean_env)
-        except RuntimeError:
+        except (RuntimeError, ValueError):
             log.flush()
             for diagnostic in (ROOT/'build/assembly.log', ROOT/'build/release/build.log'):
                 if diagnostic.is_file():

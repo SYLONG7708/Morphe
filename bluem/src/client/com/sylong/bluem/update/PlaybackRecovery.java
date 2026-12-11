@@ -33,6 +33,7 @@ public final class PlaybackRecovery {
     private static final String SHARED = "app.morphe.extension.shared.spoof.SpoofVideoStreamsPatch";
     private static final String CLIENT = "app.morphe.extension.shared.spoof.ClientType";
     private static final String LOAD = "app.morphe.extension.youtube.patches.LoadVideoPatch";
+    private static java.lang.reflect.Method reloadVideo;
     private static final String STATE = "app.morphe.extension.youtube.shared.VideoState";
     private static final String TYPE = "app.morphe.extension.youtube.shared.PlayerType";
     private static final List<String> ALLOWED = ClientPolicy.ALLOWED;
@@ -155,8 +156,12 @@ public final class PlaybackRecovery {
             try {
                 // Resolve required APIs before changing a setting. A future incompatible upstream fails safely.
                 call(VIDEO, "getVideoTime"); call(VIDEO, "getVideoId"); call(STATE, "getCurrent");
-                Class.forName(LOAD).getMethod("openVideoIntent", String.class, boolean.class);
-                Class.forName(LOAD).getMethod("openVideoIntentWithInternalContext", String.class);
+                Class<?> loader = Class.forName(LOAD);
+                try {
+                    reloadVideo = loader.getMethod("openUrl", String.class, boolean.class);
+                } catch (NoSuchMethodException olderPatches) {
+                    reloadVideo = loader.getMethod("openVideoIntentWithInternalContext", String.class);
+                }
                 call(VIDEO, "getPlayerResponseVideoId"); call(VIDEO, "getPlaylistId");
                 Class.forName(SHARED).getMethod("setClientsToUse", List.class, Class.forName(CLIENT));
                 saveSetting("SPOOF_VIDEO_STREAMS", Boolean.TRUE);
@@ -273,8 +278,7 @@ public final class PlaybackRecovery {
             try {
                 String id = (String) call(VIDEO, "getVideoId");
                 long position = (Long) call(VIDEO, "getVideoTime");
-                Class.forName(LOAD).getMethod("openVideoIntentWithInternalContext", String.class)
-                    .invoke(null, id);
+                reload(id, position);
                 handler.postDelayed(() -> {
                     try { Class.forName(VIDEO).getMethod("seekTo", long.class).invoke(null, Math.max(0, position)); }
                     catch (Exception e) { Log.w(TAG, "QA_INTERNAL_SEEK_FAILED " + e.getClass().getSimpleName()); }
@@ -300,14 +304,23 @@ public final class PlaybackRecovery {
         }
     }
     private static void reload(String id, long position) throws Exception {
-        Uri.Builder target = new Uri.Builder().scheme("vnd.youtube").authority(id);
+        if (reloadVideo == null) throw new IllegalStateException("Playback reload API unavailable");
+        boolean opensWatchUrl = reloadVideo.getName().equals("openUrl");
+        Uri.Builder target = opensWatchUrl
+            ? new Uri.Builder().scheme("https").authority("www.youtube.com").path("watch").appendQueryParameter("v", id)
+            : new Uri.Builder().scheme("vnd.youtube").authority(id);
         String playlist = (String) call(VIDEO, "getPlaylistId");
         if (playlist != null && !playlist.isEmpty()) target.appendQueryParameter("list", playlist);
         if (position > 0) target.appendQueryParameter("t", (position / 1000) + "s");
-        call("app.morphe.extension.youtube.patches.playback.speed.RememberPlaybackSpeedPatch", "preservePlaybackParametersForReload");
-        // The internal API prepends vnd.youtube://, so query parameters must start with '?'.
-        Class.forName(LOAD).getMethod("openVideoIntentWithInternalContext", String.class)
-            .invoke(null, target.build().toString().substring("vnd.youtube://".length()));
+        String address = target.build().toString();
+        if (opensWatchUrl) {
+            if (!Boolean.TRUE.equals(reloadVideo.invoke(null, address, true))) {
+                throw new IllegalStateException("Morphe did not open the recovery target");
+            }
+        } else {
+            call("app.morphe.extension.youtube.patches.playback.speed.RememberPlaybackSpeedPatch", "preservePlaybackParametersForReload");
+            reloadVideo.invoke(null, address.substring("vnd.youtube://".length()));
+        }
     }
     private static final Runnable tick = new Runnable() {
         @Override public void run() {

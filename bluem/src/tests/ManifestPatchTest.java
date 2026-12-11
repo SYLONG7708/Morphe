@@ -105,7 +105,7 @@ public final class ManifestPatchTest {
         string(provider, android.R.attr.authorities, "app.morphe.android.youtube.bluem.updates");
         typed(find(app, "receiver", "com.sylong.bluem.update.InstallResultReceiver"), android.R.attr.exported,
                 android.util.TypedValue.TYPE_INT_BOOLEAN, 0);
-        string(find(app, "meta-data", "com.sylong.bluem.UPDATE_CLIENT_REVISION"), android.R.attr.value, "11");
+        string(find(app, "meta-data", "com.sylong.bluem.UPDATE_CLIENT_REVISION"), android.R.attr.value, "12");
         string(find(app, "meta-data", "com.sylong.bluem.LIVE_BRIDGE"), android.R.attr.value, "1");
         typed(find(app, "service", "com.sylong.bluem.live.LiveResolveService"), android.R.attr.exported,
                 android.util.TypedValue.TYPE_INT_BOOLEAN, -1);

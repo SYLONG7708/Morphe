@@ -30,9 +30,11 @@ public final class CheckRecoveryContract {
         method(classes, video, "getPlayerResponseVideoId", "Ljava/lang/String;");
         method(classes, video, "getPlaylistId", "Ljava/lang/String;");
         method(classes, video, "lastVideoIdIsShort", "Z");
-        method(classes, "youtube/patches/LoadVideoPatch", "initializeReloadVideo", "V");
-        method(classes, "youtube/patches/LoadVideoPatch", "openVideoIntent", "V", "Ljava/lang/String;", "Z");
-        method(classes, "youtube/patches/LoadVideoPatch", "openVideoIntentWithInternalContext", "V", "Ljava/lang/String;");
+        String loadVideo = "youtube/patches/LoadVideoPatch";
+        method(classes, loadVideo, "initializeReloadVideo", "V");
+        if (!hasPublicMethod(classes, loadVideo, "openUrl", "Z", 9, "Ljava/lang/String;", "Z")) {
+            method(classes, loadVideo, "openVideoIntentWithInternalContext", "V", "Ljava/lang/String;");
+        }
         method(classes, "youtube/patches/playback/speed/RememberPlaybackSpeedPatch", "preservePlaybackParametersForReload", "V");
         method(classes, "youtube/shared/VideoState", "getCurrent", "Lapp/morphe/extension/youtube/shared/VideoState;");
         method(classes, "youtube/shared/PlayerType", "getCurrent", "Lapp/morphe/extension/youtube/shared/PlayerType;");
