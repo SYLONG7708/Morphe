@@ -44,6 +44,15 @@ public final class UpdatePolicy {
                 && item.sha256.equals(installedHash);
     }
 
+    public enum InstallReadback { VERIFIED, SUPERSEDED, MISMATCH }
+
+    public static InstallReadback classifyInstallReadback(Item item, long code, String versionName,
+            boolean trustedSigner, String installedHash) {
+        if (trustedSigner && code > item.code) return InstallReadback.SUPERSEDED;
+        return matchesInstalledArtifact(item, code, versionName, trustedSigner, installedHash)
+                ? InstallReadback.VERIFIED : InstallReadback.MISMATCH;
+    }
+
     public static final class Recommendation {
         public final String patchesVersion, youtubeVersion;
         public Recommendation(String patches, String youtube) {

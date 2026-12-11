@@ -159,26 +159,38 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                         String installedHash = present.getLongVersionCode() == item.code && present.applicationInfo != null
                             && present.applicationInfo.sourceDir != null
                             ? UpdatePolicy.hash(new File(present.applicationInfo.sourceDir)) : null;
-                        boolean exact = UpdatePolicy.matchesInstalledArtifact(item, present.getLongVersionCode(),
-                            present.versionName, true, installedHash);
+                        UpdatePolicy.InstallReadback readback = UpdatePolicy.classifyInstallReadback(item,
+                            present.getLongVersionCode(), present.versionName, true, installedHash);
                         SharedPreferences.Editor result = prefs.edit().remove("ready_file").remove("ready_package")
                             .remove("waiting_permission").remove("installer_launched").remove("install_session")
                             .remove("install_confirmation_pending").remove("install_result").remove("install_result_time")
-                            .remove("install_retry_after").putString("update_status", exact ? "install_verified" : "install_readback_mismatch");
-                        if (exact) {
-                            result.putString("install_receipt", item.label + " " + item.versionName + "（版本碼 " + item.code + "）"
-                                + "\n\n已核對裝置上實際安裝的版本、簽章與 APK 檔案。").remove("install_receipt_unread");
+                            .remove("install_retry_after").remove("install_receipt_unread");
+                        switch (readback) {
+                            case VERIFIED:
+                                result.putString("update_status", "install_verified")
+                                    .putString("install_receipt", item.label + " " + item.versionName + "（版本碼 " + item.code + "）"
+                                        + "\n\n已核對裝置上實際安裝的版本、簽章與 APK 檔案。");
+                                Log.i(TAG, "INSTALL_VERIFIED " + item.pkg + " " + present.getLongVersionCode());
+                                break;
+                            case SUPERSEDED:
+                                result.putString("update_status", "staged_update_superseded");
+                                Log.i(TAG, "PENDING_SUPERSEDED " + item.pkg + " " + present.getLongVersionCode());
+                                break;
+                            case MISMATCH:
+                                result.putString("update_status", "install_readback_mismatch");
+                                Log.w(TAG, "INSTALL_READBACK_MISMATCH " + item.pkg + " " + present.getLongVersionCode());
+                                break;
                         }
                         result.commit();
                         InstallResultReceiver.pendingAction = null;
                         apkFile(item).delete();
-                        Log.i(TAG, (exact ? "INSTALL_VERIFIED " : "PENDING_SUPERSEDED ") + item.pkg + " " + present.getLongVersionCode());
                         main.post(() -> {
                             busy = false; ready = null; latest = release; nextCheck = 0;
                             finishProgress();
-                            if (exact) main.post(this::check);
-                            else showError("安裝結果需確認", "系統目前是 " + present.versionName + "（版本碼 "
-                                + present.getLongVersionCode() + "），與本次下載的 APK 不同。");
+                            if (readback == UpdatePolicy.InstallReadback.MISMATCH) {
+                                showError("安裝結果需確認", "系統目前是 " + present.versionName + "（版本碼 "
+                                    + present.getLongVersionCode() + "），與本次下載的 APK 不同。");
+                            } else main.post(this::check);
                         });
                         return;
                     } else {

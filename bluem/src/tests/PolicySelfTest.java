@@ -73,6 +73,14 @@ public final class PolicySelfTest {
         check(!UpdatePolicy.matchesInstalledArtifact(youtube, youtube.code, youtube.versionName, false, youtube.sha256), "other signer cannot produce a success receipt");
         check(!UpdatePolicy.matchesInstalledArtifact(youtube, youtube.code, youtube.versionName, true, null), "unreadable installed APK cannot produce a success receipt");
         check(!UpdatePolicy.matchesInstalledArtifact(youtube, youtube.code, youtube.versionName, true, microg.sha256), "different APK cannot produce a success receipt");
+        check(UpdatePolicy.classifyInstallReadback(youtube, youtube.code, youtube.versionName, true, youtube.sha256)
+            == UpdatePolicy.InstallReadback.VERIFIED, "signed exact APK records the install receipt");
+        check(UpdatePolicy.classifyInstallReadback(youtube, youtube.code + 1, youtube.versionName, true, null)
+            == UpdatePolicy.InstallReadback.SUPERSEDED, "newer same-signer install clears a stale pending download");
+        check(UpdatePolicy.classifyInstallReadback(youtube, youtube.code, youtube.versionName, true, microg.sha256)
+            == UpdatePolicy.InstallReadback.MISMATCH, "different SHA-256 at the same build still gets a mismatch");
+        check(UpdatePolicy.classifyInstallReadback(youtube, youtube.code + 1, youtube.versionName, false, null)
+            == UpdatePolicy.InstallReadback.MISMATCH, "another signer cannot supersede a verified pending download");
         check(UpdatePolicy.installedState(youtube,12,youtube.code,true,33,arm64,"different") == UpdatePolicy.InstalledState.DIFFERENT_BUILD, "same-code distinct APK never reported current");
         check(UpdatePolicy.installedState(youtube,8,youtube.code,true,33,arm64,"different") == UpdatePolicy.InstalledState.HELD_RECOVERY, "public 918 cannot replace repaired 918");
         check(UpdatePolicy.installedState(youtube,8,youtube.code+1,true,33,arm64,null) == UpdatePolicy.InstalledState.LOCAL_NEWER, "newer local repair retained without false current claim");
