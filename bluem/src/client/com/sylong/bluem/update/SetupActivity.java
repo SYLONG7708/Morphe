@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.res.ColorStateList;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -19,7 +20,7 @@ public final class SetupActivity extends Activity {
     static final int MUTED = 0xffadc0d2;
     static final int ACCENT = 0xff72ddff;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
-    private boolean active, entering, firstRun;
+    private boolean active, entering, firstRun, backgroundStep;
     private TextView title, detail, counter;
     private ProgressBar progress;
     private Button primary, secondary;
@@ -91,6 +92,12 @@ public final class SetupActivity extends Activity {
 
     void render(String heading, String description, int percent, long bytes, long total,
                 String firstLabel, Runnable firstAction, String secondLabel, Runnable secondAction) {
+        if (backgroundStep) return;
+        renderContents(heading, description, percent, bytes, total, firstLabel, firstAction, secondLabel, secondAction);
+    }
+
+    private void renderContents(String heading, String description, int percent, long bytes, long total,
+                                String firstLabel, Runnable firstAction, String secondLabel, Runnable secondAction) {
         title.setText(heading);
         detail.setText(description);
         int visibility = percent < 0 ? View.GONE : View.VISIBLE;
@@ -157,15 +164,29 @@ public final class SetupActivity extends Activity {
     private void openWhenReady() {
         // PackageManager can expose the APK before PackageInstaller has completed its transaction.
         if (getSharedPreferences("bluem_updates", MODE_PRIVATE).getInt("install_session", -1) >= 0) return;
-        if (firstRun && !entering && StartupSupport.hasService(this)) {
-            entering = true;
-            try {
-                Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                    .setClassName(getPackageName(),"com.google.android.apps.youtube.app.watchwhile.MainActivity")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                startActivity(home);
-                finish();
-            } catch (RuntimeException ignored) { entering = false; }
+        if (!firstRun || entering || !StartupSupport.hasService(this)) return;
+        PowerManager power = getSystemService(PowerManager.class);
+        if (power != null && !power.isIgnoringBatteryOptimizations(UpdatePolicy.MICROG)) {
+            if (!backgroundStep) {
+                backgroundStep = true;
+                renderContents("允許 MicroG 在背景執行", "請在 Android 確認，讓 MicroG 在切換畫面後繼續連線。",
+                    -1, 0, 0, "前往確認", () -> StartupSupport.openBatterySettings(this), "稍後", this::launchPlayer);
+            }
+            return;
+        }
+        launchPlayer();
+    }
+
+    private void launchPlayer() {
+        entering = true;
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(getPackageName(),"com.google.android.apps.youtube.app.watchwhile.MainActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(home);
+            finish();
+        } catch (RuntimeException ignored) {
+            entering = false;
         }
     }
 

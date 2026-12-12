@@ -2,7 +2,6 @@ package com.sylong.bluem.update;
 
 import android.app.Activity;
 import android.content.res.ColorStateList;
-import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
@@ -17,7 +16,7 @@ final class UpdateHomeEntry {
     private boolean highlighted;
 
     void update(Activity activity, boolean ready) {
-        View content = activity.findViewById(android.R.id.content);
+        View content = activity.getWindow().getDecorView();
         if (!(content instanceof FrameLayout) || PlaybackRecovery.isPlaybackActive()) {
             clear();
             return;
@@ -29,22 +28,31 @@ final class UpdateHomeEntry {
             int backup = activity.getResources().getIdentifier("logo", "id", activity.getPackageName());
             logo = backup == 0 ? null : frame.findViewById(backup);
         }
-        Rect logoBounds = new Rect();
-        if (logo == null || !logo.isShown() || !logo.getGlobalVisibleRect(logoBounds)) {
+        int toolbarId = activity.getResources().getIdentifier("toolbar", "id", activity.getPackageName());
+        View toolbar = toolbarId == 0 ? null : frame.findViewById(toolbarId);
+        if (logo == null || !logo.isShown() || toolbar == null || !toolbar.isShown()) {
             clear();
             return;
         }
         int[] origin = new int[2];
+        int[] logoPosition = new int[2];
+        int[] toolbarPosition = new int[2];
         frame.getLocationOnScreen(origin);
+        logo.getLocationOnScreen(logoPosition);
+        toolbar.getLocationOnScreen(toolbarPosition);
         int width = dp(activity, 106), height = dp(activity, 48);
-        int x = logoBounds.right - origin[0] + dp(activity, 12);
-        int middle = logoBounds.centerY() - origin[1];
-        if (logoBounds.left - origin[0] > dp(activity, 52) || middle > dp(activity, 62)
-                || x + width + dp(activity, 112) > frame.getWidth()) {
+        int inset = dp(activity, 12);
+        boolean rtl = toolbar.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        int x = logoPosition[0] - origin[0] + (rtl ? -width - inset : logo.getWidth() + inset);
+        int toolbarLeft = toolbarPosition[0] - origin[0];
+        int toolbarRight = toolbarLeft + toolbar.getWidth();
+        int y = toolbarPosition[1] - origin[1] + Math.max(0, (toolbar.getHeight() - height) / 2);
+        if (logo.getWidth() == 0 || toolbar.getHeight() == 0 || y < 0
+                || x < toolbarLeft + (rtl ? dp(activity, 112) : 0)
+                || x + width > toolbarRight - (rtl ? 0 : dp(activity, 112))) {
             clear();
             return;
         }
-        int y = Math.max(0, middle - height / 2);
         if (button == null || button.getParent() != frame) {
             clear();
             button = new Button(activity);
