@@ -17,6 +17,7 @@ public final class CheckUpdateContract {
   int sourceIntents=0,sourceDecisions=0,manualSettingsCallbacks=0;
   try(ZipFile zip=new ZipFile(args[0])){
    PipDefaults.verifyResources(zip);
+   DarkThemeDefaults.verify(zip);
    for(String service:List.of("com.google.protobuf.GeneratedExtensionRegistryLoader","io.grpc.LoadBalancerProvider","io.grpc.NameResolverProvider","kotlinx.coroutines.CoroutineExceptionHandler","kotlinx.coroutines.internal.MainDispatcherFactory"))
     require(zip.getEntry("META-INF/services/"+service)!=null,"Original service loader entry missing: "+service);
    for(ZipEntry e:Collections.list(zip.entries())){

@@ -21,7 +21,7 @@ $config = [ordered]@{
     gh = (Get-Command gh.exe).Source
     python = (Get-Command python.exe).Source
     pythonw = (Get-Command pythonw.exe).Source
-    codex = (Get-Command codex.exe).Source
+    codex = (Get-Command codex.cmd,codex.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     java = (Get-Command java.exe).Source
     curl = (Join-Path $env:WINDIR 'System32\curl.exe')
 }
@@ -35,6 +35,27 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\bluem\assets\release-cert.de
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'VerifyFile.java') -Destination (Join-Path $Destination 'VerifyFile.java') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\app\src\main\res\raw\update_signing_cert.der') `
     -Destination (Join-Path $Destination 'update_signing_cert.der') -Force
+if ($BlueMOnly) {
+    $existingDownload = Join-Path $env:LOCALAPPDATA 'Company_Codex_ASUS_Integrated_20261127\Automation\BlueMApkSync\cache'
+    if (Test-Path -LiteralPath $existingDownload -PathType Container) {
+        $config.bluem_desktop_cache = $existingDownload
+    }
+    [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 5), $utf8)
+    $worker = Join-Path $Destination 'morphe_codex_guard.py'
+    $argument = '"{0}" --config "{1}" --once' -f $worker, $configPath
+    $action = New-ScheduledTaskAction -Execute $config.pythonw -Argument $argument -WorkingDirectory $Destination
+    $repeat = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Minutes 10)
+    $logon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+    $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+    $settings = New-ScheduledTaskSettingsSet -Hidden -StartWhenAvailable -MultipleInstances IgnoreNew `
+        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+    Register-ScheduledTask -TaskName 'BlueMUpdateRecovery' -Action $action -Trigger @($logon,$repeat) `
+        -Settings $settings -Principal $principal -Description 'Blue M signed update monitoring and remote build recovery' `
+        -Force -ErrorAction Stop | Out-Null
+    if ($Start -and -not $InstallPaused) { Start-ScheduledTask -TaskName 'BlueMUpdateRecovery' }
+    [pscustomobject]@{Task='BlueMUpdateRecovery'; Config=$configPath; State=(Get-ScheduledTask -TaskName 'BlueMUpdateRecovery').State}
+    return
+}
 [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 5), $utf8)
 # Supervisor restarts the silent worker if it exits. The named mutex prevents
 # startup, logon and periodic task launches from creating extra supervisors.
