@@ -1,4 +1,5 @@
 import com.reandroid.arsc.chunk.xml.*;
+import com.android.tools.smali.dexlib2.Opcode;
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
 import com.android.tools.smali.dexlib2.iface.*;
 import com.android.tools.smali.dexlib2.iface.instruction.*;
@@ -15,6 +16,7 @@ public final class CheckUpdateContract {
     "openGmsCoreDisableBatteryOptimizationsIntent","Lcom/sylong/bluem/update/StartupSupport;->openBatterySettings");
   int checked=0,mainHooks=0,tlsHooks=0,pipProviders=0;boolean setup=false,liveClass=false;
   int sourceIntents=0,sourceDecisions=0,manualSettingsCallbacks=0,sessionCommits=0;
+  int entryFlagsReplaced=0,entryFlagsMasked=0;
   try(ZipFile zip=new ZipFile(args[0])){
    PipDefaults.verifyResources(zip);
    DarkThemeDefaults.verify(zip);
@@ -33,6 +35,19 @@ public final class CheckUpdateContract {
      if(c.getType().equals("Lcom/sylong/bluem/live/LiveResolveService;"))liveClass=true;
      for(Method m:c.getMethods()){
       if(m.getImplementation()==null)continue;
+      if(c.getType().equals("Lcom/sylong/bluem/update/EntryActivity;")&&m.getName().equals("onCreate")){
+       for(Instruction i:m.getImplementation().getInstructions()){
+        if(i.getOpcode()==Opcode.AND_INT_LIT16 && i instanceof NarrowLiteralInstruction
+          && ((NarrowLiteralInstruction)i).getNarrowLiteral()==0xc3)entryFlagsMasked++;
+        if(i instanceof ReferenceInstruction && ((ReferenceInstruction)i).getReference() instanceof MethodReference){
+         MethodReference called=(MethodReference)((ReferenceInstruction)i).getReference();
+         if(called.getDefiningClass().equals("Landroid/content/Intent;")){
+          require(!called.getName().equals("addFlags"),"Launcher task flags must not be propagated to the internal activity");
+          if(called.getName().equals("setFlags"))entryFlagsReplaced++;
+         }
+        }
+       }
+      }
       if(c.getType().equals("Lcom/sylong/bluem/update/StandaloneUpdates;")){
        for(Instruction i:m.getImplementation().getInstructions()){
         if(!(i instanceof ReferenceInstruction))continue;
@@ -119,9 +134,10 @@ public final class CheckUpdateContract {
      "Missing explicit install-source permission gate in packaged updater");
    require(sessionCommits==1,"PackageInstaller must commit each new session from a single call site");
    require(entryManifest&&launchRoutes>0,"Packaged launcher does not route to first-time setup");
+   require(entryFlagsReplaced==1&&entryFlagsMasked==1,"Launcher handoff must keep only URI access flags");
    require(liveClass&&liveMetadata&&liveServices==1,"Incomplete authenticated TV live bridge");
    require(pipProviders==1&&manualPip,"Incomplete PiP default and opt-in contract");
   }
-  System.out.println("In-app update contract PASS: private setup and launcher entry, background progress, explicit install-source settings, single install session commit, native startup and TLS hooks, original services, authenticated live bridge, PiP and QA boundaries");
+  System.out.println("In-app update contract PASS: private setup and normalized launcher flags, background progress, explicit install-source settings, single install session commit, native startup and TLS hooks, original services, authenticated live bridge, PiP and QA boundaries");
  }
 }

@@ -474,6 +474,9 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                     message = ready.label + " " + ready.versionName;
                     if (!permitted) message += "\n請先在 Android 允許藍色 M 安裝更新。";
                     else if (InstallResultReceiver.pendingAction != null) message += "\n請完成 Android 的安裝確認。";
+                    if (UpdatePolicy.YOUTUBE.equals(ready.pkg)) {
+                        message += "\n安裝完成後，從車機桌面開啟藍色 M。";
+                    }
                 }
                 firstLabel = permitted ? (center.isFirstRun() ? "安裝 MicroG" : "安裝新版") : "允許安裝";
                 first = permitted ? this::requestInstall : this::allowInstallation;
