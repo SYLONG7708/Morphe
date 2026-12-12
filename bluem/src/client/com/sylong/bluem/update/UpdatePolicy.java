@@ -44,6 +44,13 @@ public final class UpdatePolicy {
                 && item.sha256.equals(installedHash);
     }
 
+    static final long INSTALL_RESULT_GRACE_MS = 45_000L;
+
+    public static boolean awaitInstallSession(boolean exists, boolean active, long elapsedMs) {
+        long limit = exists ? 3_600_000L : INSTALL_RESULT_GRACE_MS;
+        return active || (elapsedMs >= 0 && elapsedMs < limit);
+    }
+
     public enum InstallSourceAction { INSTALL, WAIT, EXPLAIN }
 
     /** Android authorizes the install source. Only an explicit request should offer Settings. */

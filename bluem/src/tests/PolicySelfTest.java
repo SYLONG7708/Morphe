@@ -24,6 +24,16 @@ public final class PolicySelfTest {
             "authorized automatic update still uses the system installer");
         check(UpdatePolicy.installSourceAction(true, true) == UpdatePolicy.InstallSourceAction.INSTALL,
             "authorized requested update does not reopen source Settings");
+        check(UpdatePolicy.awaitInstallSession(true, false, 85_000),
+            "resuming after delayed Android confirmation must wait for the sealed session");
+        check(UpdatePolicy.awaitInstallSession(true, true, 3_600_000),
+            "session still in progress is preserved even after recovery timeout");
+        check(UpdatePolicy.awaitInstallSession(false, false, 4_000),
+            "missing session waits briefly for installed-package readback or final callback");
+        check(!UpdatePolicy.awaitInstallSession(false, false, 45_000),
+            "missing session can recover from the verified cached APK after the callback grace");
+        check(!UpdatePolicy.awaitInstallSession(true, false, 3_600_000),
+            "expired inactive session can be cleared before a fresh attempt");
         check(!UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 4), "higher APK code cannot restore legacy JS-only recovery");
         check(!UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 0), "missing recovery metadata cannot replace repaired APK");
         check(!UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 5), "legacy sandbox and reload behavior cannot replace revision 6");

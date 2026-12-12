@@ -193,16 +193,27 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                     } else {
                         long installTime = prefs.getLong(installResult == PackageInstaller.STATUS_SUCCESS
                             ? "install_result_time" : "install_started", 0);
-                        boolean awaitingInstall = installResult == PackageInstaller.STATUS_SUCCESS
-                            || (installResult == InstallResultReceiver.NO_RESULT && prefs.getInt("install_session", -1) >= 0
-                                && InstallResultReceiver.pendingAction == null && !prefs.getBoolean("waiting_permission", false));
                         long elapsed = System.currentTimeMillis() - installTime;
-                        if (awaitingInstall && elapsed >= 0 && elapsed < 45000 && canInstallFromApp()) {
+                        boolean withinResultGrace = elapsed >= 0 && elapsed < UpdatePolicy.INSTALL_RESULT_GRACE_MS;
+                        boolean awaitingInstall = installResult == PackageInstaller.STATUS_SUCCESS && withinResultGrace;
+                        int sessionId = prefs.getInt("install_session", -1);
+                        if (installResult == InstallResultReceiver.NO_RESULT && sessionId >= 0
+                                && InstallResultReceiver.pendingAction == null && !prefs.getBoolean("waiting_permission", false)) {
+                            PackageInstaller.SessionInfo info =
+                                app.getPackageManager().getPackageInstaller().getSessionInfo(sessionId);
+                            awaitingInstall = UpdatePolicy.awaitInstallSession(info != null, info != null && info.isActive(), elapsed);
+                        }
+                        if (awaitingInstall && canInstallFromApp()) {
                             main.post(() -> {
                                 busy = false;
-                                showInstallProgress(installResult == PackageInstaller.STATUS_SUCCESS
-                                    ? "正在核對已安裝的版本與簽章。" : "正在等待 Android 完成安裝。");
-                                pollInstallResult();
+                                if (withinResultGrace) {
+                                    showInstallProgress(installResult == PackageInstaller.STATUS_SUCCESS
+                                        ? "正在核對已安裝的版本與簽章…" : "正在等待 Android 完成安裝…");
+                                    pollInstallResult();
+                                } else {
+                                    finishProgress();
+                                    nextCheck = SystemClock.elapsedRealtime() + 15000;
+                                }
                             });
                             return;
                         }
@@ -584,25 +595,26 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         }
         int prior = prefs.getInt("install_session", -1);
         if (prior >= 0) {
-            PackageInstaller.SessionInfo info = app.getPackageManager().getPackageInstaller().getSessionInfo(prior);
-            if (info != null && System.currentTimeMillis() - prefs.getLong("install_started", 0) < 3600000) {
-                nextCheck = SystemClock.elapsedRealtime() + 60000;
-                if (info.isActive() && !prefs.getBoolean("install_confirmation_pending", false)) return;
-                // A process restart loses the in-memory confirmation Intent, but
-                // the sealed OS session survives. Recommit that same owned session
-                // to obtain a fresh OS callback; do not discard the staged APK.
-                try (PackageInstaller.Session session = app.getPackageManager().getPackageInstaller().openSession(prior)) {
-                    session.commit(installCallback(prior).getIntentSender());
-                    Log.i(TAG, "INSTALL_SESSION_RESUMED " + prior);
-                } catch (Exception e) {
-                    Log.w(TAG, "INSTALL_RESUME_RETRY " + e.getClass().getSimpleName());
-                    showRetry("繼續安裝更新", "系統暫時無法繼續安裝，請稍後重試。下載檔案已保留。", this::installReady);
+            PackageInstaller installer = app.getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionInfo info = installer.getSessionInfo(prior);
+            long elapsed = System.currentTimeMillis() - prefs.getLong("install_started", 0);
+            nextCheck = SystemClock.elapsedRealtime() + 15000;
+            // Android owns the sealed session and delivers the final result after confirmation.
+            if (UpdatePolicy.awaitInstallSession(info != null, info != null && info.isActive(), elapsed)) return;
+            if (info != null) {
+                try { installer.abandonSession(prior); }
+                catch (RuntimeException e) {
+                    Log.w(TAG, "INSTALL_SESSION_CLEANUP_RETRY " + e.getClass().getSimpleName());
+                    return;
                 }
-                return;
+                if (installer.getSessionInfo(prior) != null) return;
             }
-            try { app.getPackageManager().getPackageInstaller().abandonSession(prior); }
-            catch (RuntimeException ignored) { }
-            prefs.edit().remove("install_session").remove("install_confirmation_pending").apply();
+            prefs.edit().remove("install_session").remove("install_started").remove("installer_launched")
+                .remove("install_confirmation_pending").apply();
+            Log.i(TAG, "INSTALL_SESSION_RECHECK " + prior);
+            nextCheck = 0;
+            main.post(this::check);
+            return;
         }
         UpdatePolicy.Item item = ready;
         showInstallProgress("正在將已驗證的 " + item.label + " APK 交給 Android。");

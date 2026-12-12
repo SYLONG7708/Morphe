@@ -14,7 +14,7 @@ public final class CheckUpdateContract {
     "checkForMicroGUpdate","Lcom/sylong/bluem/update/StandaloneUpdates;->checkMicroG",
     "openGmsCoreDisableBatteryOptimizationsIntent","Lcom/sylong/bluem/update/StartupSupport;->openBatterySettings");
   int checked=0,mainHooks=0,tlsHooks=0,pipProviders=0;boolean setup=false,liveClass=false;
-  int sourceIntents=0,sourceDecisions=0,manualSettingsCallbacks=0;
+  int sourceIntents=0,sourceDecisions=0,manualSettingsCallbacks=0,sessionCommits=0;
   try(ZipFile zip=new ZipFile(args[0])){
    PipDefaults.verifyResources(zip);
    DarkThemeDefaults.verify(zip);
@@ -46,6 +46,10 @@ public final class CheckUpdateContract {
          if(called.getDefiningClass().equals("Lcom/sylong/bluem/update/UpdatePolicy;")&&called.getName().equals("installSourceAction")){
           require(m.getName().equals("installReady"),"Install-source permission gate outside installer");
           sourceDecisions++;
+         }
+         if(called.getDefiningClass().equals("Landroid/content/pm/PackageInstaller$Session;")&&called.getName().equals("commit")){
+          require(m.getName().startsWith("lambda$installReady$"),"Existing Android install session can be committed again");
+          sessionCommits++;
          }
          if(called.getDefiningClass().equals(c.getType())&&called.getName().equals("openInstallSourceSettings")){
           require(m.getName().startsWith("lambda$showInstallSourcePermission$"),"Settings must be opened only after the explicit button click");
@@ -102,9 +106,10 @@ public final class CheckUpdateContract {
    require(revision&&setupManifest&&setup&&checked==3&&mainHooks==1&&tlsHooks==2,"Incomplete startup/update/TLS contract");
    require(sourceIntents==1&&sourceDecisions==1&&manualSettingsCallbacks==1,
      "Missing explicit install-source permission gate in packaged updater");
+   require(sessionCommits==1,"PackageInstaller must commit each new session from a single call site");
    require(liveClass&&liveMetadata&&liveServices==1,"Incomplete authenticated TV live bridge");
    require(pipProviders==1&&manualPip,"Incomplete PiP default and opt-in contract");
   }
-  System.out.println("In-app update contract PASS: 3 native routes, 2 safe TLS backends, no browser/exit, one startup hook, private setup, explicit install-source settings, revision 12, original services, authenticated TV live bridge, PiP defaults off with opt-in, QA boundary");
+  System.out.println("In-app update contract PASS: 3 native routes, 2 safe TLS backends, no browser/exit, one startup hook, private setup, explicit install-source settings, single install session commit, revision 12, original services, authenticated TV live bridge, PiP defaults off with opt-in, QA boundary");
  }
 }

@@ -93,6 +93,7 @@ def prepare(local=False):
 YouTube {plan['selection']['youtube_version']} / Morphe patches {plan['selection']['patches_version']} / 官方 MicroG {plan['microg_version']}。
 
 - 外觀預設深色，藍色 M 會沿用已儲存的外觀選擇。
+- 交由 Android 安裝時，等待該安裝工作階段完成並核對實際安裝的 APK。
 - 子母畫面預設關閉，可從藍色 M 設定手動開啟。已儲存的選擇會沿用。
 - 發布前核對原生子母畫面預設值、播放自動復原與影視直播橋接所需介面。
 - 以版號、簽章、SHA-256、Android／ABI 及修復版本共同判斷更新；同版不同檔案、本機版本較新及不相容版本均明確提示。
