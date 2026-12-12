@@ -23,6 +23,7 @@ public final class ApkTransferTest {
         ExecutorService workers = Executors.newFixedThreadPool(12);
         server.setExecutor(workers);
         server.createContext("/parallel", exchange -> serve(exchange, "parallel"));
+        server.createContext("/resume", exchange -> serve(exchange, "parallel"));
         server.createContext("/split", exchange -> serve(exchange, "split"));
         server.createContext("/single", exchange -> serve(exchange, "single"));
         server.createContext("/bad-range", exchange -> serve(exchange, "bad-range"));
@@ -35,6 +36,19 @@ public final class ApkTransferTest {
             require(SPLIT_REQUESTS.get() > 0, "failed range did not retry in smaller pieces");
             checkDownload("single", "single", temporary);
             checkDownload("bad-range", "single", temporary);
+            String resumeUrl = "http://127.0.0.1:8873/resume";
+            ApkTransfer first = new ApkTransfer(resumeUrl, BODY.length, true);
+            try {
+                first.download(temporary.toFile(), count -> { if (count > 0) first.cancel(); });
+                throw new AssertionError("interrupted transfer unexpectedly completed");
+            } catch (java.io.InterruptedIOException expected) {
+                require(first.isCancelled(), "mid-transfer pause not recorded");
+            }
+            long[] firstProgress = {-1};
+            String mode = new ApkTransfer(resumeUrl, BODY.length, true).download(temporary.toFile(),
+                count -> { if (firstProgress[0] < 0) firstProgress[0] = count; });
+            require("parallel-resumed".equals(mode) && firstProgress[0] > 0, "saved ranges were not resumed");
+            require(Arrays.equals(BODY, Files.readAllBytes(temporary)), "resumed bytes differ");
             ApkTransfer cancelled = new ApkTransfer("http://127.0.0.1:8873/parallel", BODY.length, true);
             cancelled.cancel();
             try {
@@ -43,11 +57,12 @@ public final class ApkTransferTest {
             } catch (java.io.InterruptedIOException expected) {
                 require(cancelled.isCancelled(), "cancellation state not recorded");
             }
-            System.out.println("ApkTransferTest: concurrent ranges, smaller retries, HTTP 200 fallback, malformed range fallback, cancellation PASS");
+            System.out.println("ApkTransferTest: concurrent ranges, smaller retries, HTTP 200 fallback, malformed range fallback, durable resume, cancellation PASS");
         } finally {
             server.stop(0);
             workers.shutdownNow();
             Files.deleteIfExists(temporary);
+            Files.deleteIfExists(Path.of(temporary.toString() + ".ranges"));
         }
     }
 

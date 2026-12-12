@@ -1,6 +1,9 @@
 package com.sylong.bluem.update;
 
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -9,11 +12,15 @@ import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.BitSet;
 import java.util.Set;
 import java.util.concurrent.CompletionService;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongConsumer;
@@ -45,19 +52,109 @@ public final class ApkTransfer {
     public String download(File destination, LongConsumer progress) throws Exception {
         checkActive();
         if (size >= 2L * RANGE_SIZE) {
+            RangeState state = RangeState.read(destination, source, size);
+            if (state.complete()) {
+                progress.accept(size);
+                return "parallel-resumed";
+            }
             try {
                 String rangeUrl = rangeOrigin();
-                if (rangeUrl != null) {
-                    downloadRanges(rangeUrl, destination, progress);
-                    return "parallel";
-                }
-            } catch (Exception parallelUnavailable) {
+                if (rangeUrl != null) return downloadRanges(rangeUrl, destination, state, progress);
+            } catch (RangeRejected unsupported) {
                 checkActive();
+            } catch (Exception interrupted) {
+                checkActive();
+                // Connection loss keeps completed ranges available for the next attempt.
+                if (!state.done.isEmpty()) throw interrupted;
             }
         }
+        discard(destination);
         progress.accept(0);
         downloadWhole(destination, progress);
         return "single";
+    }
+
+    static void discard(File destination) throws IOException {
+        Files.deleteIfExists(destination.toPath());
+        Files.deleteIfExists(RangeState.index(destination).toPath());
+    }
+
+    private static final class RangeRejected extends IOException {
+        RangeRejected(String message) { super(message); }
+    }
+
+    private static final class RangeState {
+        private static final int FORMAT = 0x424d5201;
+        private final File file;
+        private final String source;
+        private final long size;
+        private final BitSet done;
+
+        private RangeState(File file, String source, long size, BitSet done) {
+            this.file = file;
+            this.source = source;
+            this.size = size;
+            this.done = done;
+        }
+
+        static File index(File destination) { return new File(destination.getPath() + ".ranges"); }
+
+        static RangeState read(File destination, String source, long size) {
+            File index = index(destination);
+            if (destination.length() == size && index.isFile() && index.length() <= 4096) {
+                try (DataInputStream input = new DataInputStream(new FileInputStream(index))) {
+                    if (input.readInt() == FORMAT && input.readLong() == size && source.equals(input.readUTF())) {
+                        int length = input.readUnsignedShort();
+                        int chunks = chunks(size);
+                        if (length <= (chunks + 7) / 8) {
+                            byte[] bits = new byte[length];
+                            input.readFully(bits);
+                            BitSet done = BitSet.valueOf(bits);
+                            if (done.length() <= chunks && input.read() == -1) {
+                                return new RangeState(index, source, size, done);
+                            }
+                        }
+                    }
+                } catch (IOException incomplete) {
+                    // A missing or incomplete checkpoint starts a fresh transfer.
+                }
+            }
+            return new RangeState(index, source, size, new BitSet());
+        }
+
+        static int chunks(long size) { return (int) ((size + RANGE_SIZE - 1) / RANGE_SIZE); }
+
+        boolean complete() { return done.cardinality() == chunks(size); }
+
+        long bytes() {
+            long total = 0;
+            for (int chunk = done.nextSetBit(0); chunk >= 0; chunk = done.nextSetBit(chunk + 1)) {
+                total += Math.min(RANGE_SIZE, size - (long) chunk * RANGE_SIZE);
+            }
+            return total;
+        }
+
+        void save(RandomAccessFile data) throws IOException {
+            data.getFD().sync();
+            File pending = new File(file.getPath() + ".next");
+            try {
+                try (FileOutputStream bytes = new FileOutputStream(pending);
+                     DataOutputStream output = new DataOutputStream(bytes)) {
+                    output.writeInt(FORMAT);
+                    output.writeLong(size);
+                    output.writeUTF(source);
+                    byte[] bits = done.toByteArray();
+                    output.writeShort(bits.length);
+                    output.write(bits);
+                    output.flush();
+                    bytes.getFD().sync();
+                }
+                Files.move(pending.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+            } finally {
+                Files.deleteIfExists(pending.toPath());
+            }
+        }
     }
 
     private void checkActive() throws InterruptedIOException {
@@ -99,15 +196,20 @@ public final class ApkTransfer {
         }
     }
 
-    private void downloadRanges(String rangeUrl, File destination, LongConsumer progress) throws Exception {
-        int chunks = (int) ((size + RANGE_SIZE - 1) / RANGE_SIZE);
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(chunks, RANGE_WORKERS));
+    private String downloadRanges(String rangeUrl, File destination, RangeState state, LongConsumer progress)
+            throws Exception {
+        int chunks = RangeState.chunks(size);
+        int remaining = chunks - state.done.cardinality();
+        boolean resumed = remaining < chunks;
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(remaining, RANGE_WORKERS));
         try (RandomAccessFile file = new RandomAccessFile(destination, "rw")) {
             file.setLength(size);
+            if (!resumed) state.save(file);
             FileChannel channel = file.getChannel();
             CompletionService<Integer> completed = new ExecutorCompletionService<>(pool);
-            for (long offset = 0; offset < size; offset += RANGE_SIZE) {
-                long start = offset;
+            for (int index = state.done.nextClearBit(0); index < chunks; index = state.done.nextClearBit(index + 1)) {
+                int chunk = index;
+                long start = (long) chunk * RANGE_SIZE;
                 int bytes = (int) Math.min(RANGE_SIZE, size - start);
                 completed.submit(() -> {
                     byte[] data = readBlock(rangeUrl, start, bytes);
@@ -118,16 +220,33 @@ public final class ApkTransfer {
                             throw new IOException("Cannot write APK range");
                         }
                     }
-                    return data.length;
+                    return chunk;
                 });
             }
-            long total = 0;
-            for (int i = 0; i < chunks; i++) {
-                total += completed.take().get();
-                progress.accept(total);
+            long total = state.bytes();
+            progress.accept(total);
+            int dirty = 0;
+            try {
+                for (int i = 0; i < remaining; i++) {
+                    checkActive();
+                    int chunk = completed.take().get();
+                    state.done.set(chunk);
+                    dirty++;
+                    total += Math.min(RANGE_SIZE, size - (long) chunk * RANGE_SIZE);
+                    if (dirty >= RANGE_WORKERS) {
+                        state.save(file);
+                        dirty = 0;
+                    }
+                    progress.accept(total);
+                }
+                checkActive();
+            } catch (ExecutionException e) {
+                if (e.getCause() instanceof Exception) throw (Exception) e.getCause();
+                throw e;
+            } finally {
+                if (dirty != 0) state.save(file);
             }
-            checkActive();
-            file.getFD().sync();
+            return resumed ? "parallel-resumed" : "parallel";
         } finally {
             pool.shutdownNow();
             disconnectAll();
@@ -159,9 +278,9 @@ public final class ApkTransfer {
         long end = start + count - 1;
         HttpURLConnection connection = open(url, start, end);
         try {
-            if (!hasRange(connection, start, end)) throw new IOException("APK byte range mismatch");
+            if (!hasRange(connection, start, end)) throw new RangeRejected("APK byte range mismatch");
             long length = connection.getContentLengthLong();
-            if (length != -1 && length != count) throw new IOException("Wrong APK range length");
+            if (length != -1 && length != count) throw new RangeRejected("Wrong APK range length");
             long deadline = System.nanoTime() + 15_000_000_000L;
             try (InputStream body = connection.getInputStream()) {
                 byte[] bytes = new byte[count];

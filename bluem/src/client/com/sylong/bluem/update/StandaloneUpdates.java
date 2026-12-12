@@ -27,18 +27,25 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     private boolean resumed;
     private boolean checkOnOpen = true;
     private volatile boolean busy, downloading;
-    private boolean manualCheck;
+    private boolean manualCheck, installRequested, waitingForSourceReturn;
     private ApkTransfer activeTransfer;
     private long lastCheck, dismissedUntil;
     private long nextCheck;
     private int checkFailures;
-    private boolean checkFailureShown;
-    private AlertDialog dialog;
-    private ProgressDialog progress;
-    private ProgressDialog launchCheck;
+    private enum Stage { IDLE, CHECKING, DOWNLOAD, VERIFY, PAUSED, READY, INSTALLING, CURRENT, RETRY }
+    private Stage stage = Stage.IDLE;
+    private String detail = "";
+    private final UpdateHomeEntry entry = new UpdateHomeEntry();
+    private final Runnable refreshEntry = new Runnable() {
+        @Override public void run() {
+            Activity a = activity();
+            if (a == null || a instanceof SetupActivity) return;
+            entry.update(a, stage == Stage.READY || stage == Stage.RETRY && ready != null);
+            main.postDelayed(this, 1400);
+        }
+    };
     private int progressValue;
     private String progressLabel;
-    private String progressStage;
     private long progressBytes, progressTotal;
     private UpdatePolicy.Item ready;
     private UpdatePolicy.Release latest;
@@ -48,8 +55,11 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         try {
             if (instance == null) {
                 instance = new StandaloneUpdates(activity.getApplicationContext());
-                PlaybackRecovery.prepare(activity.getApplicationContext());
                 activity.getApplication().registerActivityLifecycleCallbacks(instance);
+                try { PlaybackRecovery.prepare(activity.getApplicationContext()); }
+                catch (RuntimeException | LinkageError unavailable) {
+                    Log.w(TAG, "Playback recovery initialization deferred: " + unavailable.getClass().getSimpleName());
+                }
             }
             StartupSupport.ensureService(activity);
         } catch (Throwable e) { Log.w(TAG, "Updater initialization unavailable: " + e.getClass().getSimpleName()); }
@@ -124,12 +134,13 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         UpdatePolicy.require(existing == null || existing.getLongVersionCode() < item.code, "No upgrade available");
     }
     private void check() {
-        if (busy || downloading || activity() == null || (dialog != null && dialog.isShowing())) return;
+        if (busy || downloading || activity() == null) return;
         if (prefs.getBoolean("install_receipt_unread", false)) prefs.edit().remove("install_receipt_unread").apply();
         if (SystemClock.elapsedRealtime() < nextCheck) return;
         lastCheck = SystemClock.elapsedRealtime();
         nextCheck = lastCheck + 6 * 3600000L;
         busy = true;
+        if (ready == null && stage != Stage.PAUSED) display(Stage.CHECKING, "");
         worker.execute(() -> {
             try {
                 Log.i(TAG, "CHECK_STARTED " + (BuildConfig.QA ? "QA" : "PRODUCTION"));
@@ -185,7 +196,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                             busy = false; ready = null; latest = release; nextCheck = 0;
                             finishProgress();
                             if (readback == UpdatePolicy.InstallReadback.MISMATCH) {
-                                showError("安裝結果需確認", "系統目前是 " + present.versionName + "（版本碼 "
+                                display(Stage.RETRY, "系統目前是 " + present.versionName + "（版本碼 "
                                     + present.getLongVersionCode() + "），與本次下載的 APK 不同。");
                             } else main.post(this::check);
                         });
@@ -207,7 +218,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                             main.post(() -> {
                                 busy = false;
                                 if (withinResultGrace) {
-                                    showInstallProgress(installResult == PackageInstaller.STATUS_SUCCESS
+                                    display(Stage.INSTALLING, installResult == PackageInstaller.STATUS_SUCCESS
                                         ? "正在核對已安裝的版本與簽章…" : "正在等待 Android 完成安裝…");
                                     pollInstallResult();
                                 } else {
@@ -230,10 +241,10 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                             if (activity() == null) return;
                             if (installResult != InstallResultReceiver.NO_RESULT) {
                                 prefs.edit().remove("install_result").remove("install_result_time").commit();
-                                if (canInstallFromApp()) {
-                                    showRetry("尚未確認安裝完成", installResultMessage(installResult), this::installReady);
-                                    return;
-                                }
+                                installRequested = false;
+                                prefs.edit().putLong("install_retry_after", System.currentTimeMillis() + 3600000).apply();
+                                display(Stage.RETRY, installResultMessage(installResult));
+                                return;
                             }
                             installReady();
                         });
@@ -257,10 +268,10 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                     long[] retry = {60000, 300000, 900000, 3600000};
                     nextCheck = SystemClock.elapsedRealtime() + retry[Math.min(checkFailures++, retry.length - 1)];
                     prefs.edit().putString("update_status", "offline_or_retry_later").apply();
-                    if (manualCheck) {
-                        manualCheck = false;
-                        showRetry("目前無法檢查更新", "請確認網路連線後重試。目前的版本與資料會保留。", this::manualCheck);
-                    }
+                    manualCheck = false;
+                    display(Stage.RETRY, PlaybackRecovery.online(app)
+                        ? "更新服務暫時無法驗證，請確認網路和車機日期。"
+                        : "車機目前離線，連上網路後會自動重試。");
                 });
             }
         });
@@ -274,14 +285,17 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     }
     /** Replaces the upstream browser-and-exit download action. */
     public static void openMicroGUpdate(Activity a, String ignoredUrl) {
-        attach(a);
-        StandaloneUpdates value = instance;
-        if (value == null) return;
-        value.main.post(() -> {
-            if (!a.isFinishing() && !a.isDestroyed()) {
-                value.manualCheck();
-            }
-        });
+        openCenter(a);
+    }
+
+    static void openCenter(Activity a) {
+        if (a.isFinishing() || a.isDestroyed() || a instanceof SetupActivity) return;
+        try {
+            a.startActivity(new Intent(a, SetupActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        } catch (RuntimeException unavailable) {
+            Log.w(TAG, "UPDATE_CENTER_UNAVAILABLE " + unavailable.getClass().getSimpleName());
+        }
     }
     /** One signed update feed owns both packages; do not show a second upstream prompt. */
     public static void checkMicroG(Activity a) { attach(a); requestCheck(); }
@@ -292,9 +306,8 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     }
     private void manualCheck() {
         manualCheck = true; dismissedUntil = 0;
-        if (downloading) { showProgress(); return; }
+        if (downloading) return;
         prefs.edit().remove("install_retry_after").apply();
-        if (dialog != null) { dialog.dismiss(); dialog = null; }
         nextCheck = 0; check();
     }
     private void applyPlaybackPolicy(byte[] signedBytes) throws Exception {
@@ -377,17 +390,13 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
             + "\nMicroG " + (installedMicroG == null ? "未安裝" : installedMicroG.versionName);
         main.post(() -> {
             busy = false; latest = release; ready = null;
-            dismissLaunchCheck();
             if (candidate == null) {
                 prefs.edit().remove("accepted_sequence").commit();
                 prefs.edit().putString("update_status", evaluatedStatus).apply();
                 Log.i(TAG, "UPDATE_EVALUATED " + evaluatedStatus + " " + release.sequence);
                 worker.execute(() -> compareOfficialRecommendation(release));
-                if (manualCheck) {
-                    manualCheck = false;
-                    showError("更新檢查完成", versionText + "\n\n" + (noticeText.isEmpty()
-                        ? "藍色 M 與 MicroG 已與此更新頻道一致。" : noticeText));
-                }
+                manualCheck = false;
+                display(Stage.CURRENT, noticeText.isEmpty() ? versionText : versionText + "\n" + noticeText);
                 return;
             }
             if (activity() == null) { nextCheck = 0; return; }
@@ -406,58 +415,130 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         });
     }
     private void snooze() {
-        dialog = null; dismissedUntil = SystemClock.elapsedRealtime() + 3600000;
+        dismissedUntil = SystemClock.elapsedRealtime() + 3600000;
         nextCheck = dismissedUntil;
         prefs.edit().putLong("install_retry_after", System.currentTimeMillis() + 3600000).apply();
     }
-    private void showDialog(AlertDialog value) {
-        try { if (activity() != null) value.show(); }
-        catch (RuntimeException e) { Log.w(TAG, "DIALOG_DEFERRED " + e.getClass().getSimpleName()); dialog = null; }
-    }
+
     private boolean canInstallFromApp() {
         return app.getPackageManager().canRequestPackageInstalls();
     }
-    private void showProgress() {
-        Activity a = activity();
-        if (a == null || !downloading || (!manualCheck && !canInstallFromApp())) return;
-        String message = progressStage != null ? progressStage : String.format(Locale.TAIWAN,
-            "正在下載 %s\n%.1f / %.1f MB", progressLabel, progressBytes / 1048576.0, progressTotal / 1048576.0);
-        if (progress == null) {
-            progress = new ProgressDialog(a);
-            progress.setTitle("下載 " + progressLabel + " 更新");
-            progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-            progress.setMax(100);
-            progress.setProgressNumberFormat("%1$d%%");
-            progress.setProgressPercentFormat(null);
-            progress.setMessage(message);
-            progress.setCancelable(false);
-            progress.setButton(ProgressDialog.BUTTON_NEGATIVE, "取消下載", (d, w) -> cancelDownload());
-            try { progress.show(); }
-            catch (RuntimeException e) { progress = null; return; }
-        }
-        progress.setProgress(progressValue);
-        progress.setMessage(message);
+
+    private void display(Stage next, String description) {
+        stage = next;
+        detail = description;
+        renderCenter();
     }
+
+    private void renderCenter() {
+        Activity a = activity();
+        if (a == null) return;
+        if (!(a instanceof SetupActivity)) {
+            entry.update(a, stage == Stage.READY || stage == Stage.RETRY && ready != null);
+            return;
+        }
+        SetupActivity center = (SetupActivity) a;
+        String title, message = detail, firstLabel = "", secondLabel = "返回";
+        Runnable first = null, second = center::finish;
+        int percent = -1;
+        switch (stage) {
+            case CHECKING:
+                title = "正在檢查更新";
+                message = "正在取得已簽署的穩定版資料。";
+                break;
+            case DOWNLOAD:
+                title = "正在下載 " + progressLabel;
+                message = "返回後，下載會在背景繼續。";
+                percent = progressValue;
+                firstLabel = "在背景繼續";
+                first = center::finish;
+                secondLabel = "暫停下載";
+                second = this::cancelDownload;
+                break;
+            case VERIFY:
+                title = "正在驗證檔案";
+                message = "正在核對版本、完整檔案與簽章。";
+                percent = 100;
+                break;
+            case PAUSED:
+                title = "下載已暫停";
+                message = "可以從已下載的分段繼續。";
+                percent = progressValue;
+                firstLabel = "繼續下載";
+                first = this::manualCheck;
+                break;
+            case READY:
+                title = "已準備安裝";
+                boolean permitted = canInstallFromApp();
+                if (ready != null) {
+                    message = ready.label + " " + ready.versionName;
+                    if (!permitted) message += "\n請先在 Android 允許藍色 M 安裝更新。";
+                    else if (InstallResultReceiver.pendingAction != null) message += "\n請完成 Android 的安裝確認。";
+                }
+                firstLabel = permitted ? (center.isFirstRun() ? "安裝 MicroG" : "安裝新版") : "允許安裝";
+                first = permitted ? this::requestInstall : this::allowInstallation;
+                secondLabel = "稍後";
+                break;
+            case INSTALLING:
+                title = "正在安裝更新";
+                break;
+            case CURRENT:
+                title = "更新檢查完成";
+                firstLabel = "重新檢查";
+                first = this::manualCheck;
+                if (center.isFirstRun() && installed(UpdatePolicy.MICROG) != null && !StartupSupport.hasService(a)) {
+                    title = "啟用 MicroG";
+                    message = "請在系統設定啟用服務，接著就能開啟藍色 M。";
+                    firstLabel = "服務設定";
+                    first = () -> StartupSupport.openAppSettings(center);
+                }
+                break;
+            case RETRY:
+                title = "更新暫未完成";
+                firstLabel = "重試";
+                first = ready == null ? this::manualCheck : this::requestInstall;
+                break;
+            default:
+                title = center.isFirstRun() ? "準備 MicroG" : "檢查藍色 M 版本";
+                message = center.isFirstRun() ? "安裝服務後即可開啟藍色 M。" : "檢查並下載已簽署的穩定版本。";
+                firstLabel = "檢查更新";
+                first = this::manualCheck;
+                break;
+        }
+        center.render(title, message, percent, progressBytes, progressTotal, firstLabel, first, secondLabel, second);
+    }
+
     private void cancelDownload() {
         ApkTransfer transfer = activeTransfer;
         if (transfer != null) workerCancel.execute(transfer::cancel);
     }
+
     private final ExecutorService workerCancel = Executors.newSingleThreadExecutor();
+
     private void download(UpdatePolicy.Item item) {
         if (downloading || activity() == null) return;
         prefs.edit().remove("install_retry_after").apply();
         ApkTransfer transfer = new ApkTransfer(item.url, item.size, BuildConfig.QA);
         activeTransfer = transfer;
-        downloading = true; progressLabel = item.label; progressValue = 0;
-        progressStage = null; progressBytes = 0; progressTotal = item.size;
-        showProgress();
+        downloading = true;
+        progressLabel = item.label;
+        progressValue = 0;
+        progressBytes = 0;
+        progressTotal = item.size;
+        display(Stage.DOWNLOAD, "");
         worker.execute(() -> {
             try {
                 File target = apkFile(item);
-                if (!target.isFile() || target.length() != item.size || !UpdatePolicy.hash(target).equals(item.sha256)) {
+                if (target.isFile()) {
+                    try { verifyArchive(target, item); }
+                    catch (SecurityException rejected) {
+                        ApkTransfer.discard(target);
+                    }
+                }
+                if (!target.isFile()) {
                     File temp = new File(directory(), item.sha256 + ".part");
-                    if (temp.exists() && !temp.delete()) throw new IOException("Cannot reset incomplete download");
-                    UpdatePolicy.require(directory().getUsableSpace() > item.size + 64L * 1024 * 1024, "Insufficient storage");
+                    long reserved = temp.exists() ? 64L * 1024 * 1024 : item.size + 64L * 1024 * 1024;
+                    if (directory().getUsableSpace() <= reserved) throw new IOException("Insufficient storage");
                     try {
                         long began = SystemClock.elapsedRealtime();
                         int[] lastPercent = {-1};
@@ -465,18 +546,25 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                             int percent = (int) (bytes * 100 / item.size);
                             if (percent == lastPercent[0]) return;
                             lastPercent[0] = percent;
-                            main.post(() -> { progressValue = percent; progressBytes = bytes; showProgress(); });
+                            main.post(() -> {
+                                progressValue = percent;
+                                progressBytes = bytes;
+                                renderCenter();
+                            });
                         });
                         Log.i(TAG, "APK_TRANSFER " + item.pkg + " mode=" + mode + " bytes=" + item.size
                             + " elapsed_ms=" + (SystemClock.elapsedRealtime() - began));
-                        main.post(() -> { progressStage = "下載完成，正在驗證檔案與簽章…"; showProgress(); });
+                        main.post(() -> display(Stage.VERIFY, ""));
                         verifyArchive(temp, item);
-                        if (transfer.isCancelled()) throw new InterruptedIOException("Cancelled");
+                        if (transfer.isCancelled()) throw new InterruptedIOException("Paused");
                         if (!temp.renameTo(target)) throw new IOException("Cannot save APK");
-                    } finally { temp.delete(); }
+                        ApkTransfer.discard(temp);
+                    } catch (SecurityException rejected) {
+                        ApkTransfer.discard(temp);
+                        throw rejected;
+                    }
                 }
-                verifyArchive(target, item);
-                if (transfer.isCancelled()) throw new InterruptedIOException("Cancelled");
+                if (transfer.isCancelled()) throw new InterruptedIOException("Paused");
                 prefs.edit().putString("ready_package", item.pkg).putString("ready_file", target.getName())
                     .remove("installer_launched").remove("waiting_permission").commit();
                 Log.i(TAG, "APK_VERIFIED " + item.pkg + " " + item.code);
@@ -486,76 +574,58 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                 prefs.edit().remove("accepted_sequence").commit();
                 main.post(() -> {
                     finishProgress();
-                    nextCheck = SystemClock.elapsedRealtime() + 300000;
+                    nextCheck = SystemClock.elapsedRealtime() + 60000;
                     prefs.edit().putString("update_status", "download_retry_later").apply();
-                    boolean reportFailure = manualCheck || canInstallFromApp();
                     manualCheck = false;
-                    if (transfer.isCancelled()) { snooze(); return; }
-                    if (!reportFailure) return;
-                    String reason = !PlaybackRecovery.online(app) ? "網路已中斷，連線恢復後可重新下載。" :
+                    if (transfer.isCancelled()) { snooze(); display(Stage.PAUSED, ""); return; }
+                    String reason = !PlaybackRecovery.online(app) ? "網路已中斷，連上網路後會自動重試。" :
                         e.getMessage() != null && e.getMessage().contains("Insufficient storage") ? "儲存空間不足，請騰出空間後重試。" :
-                        e instanceof SecurityException ? "下載檔案未通過安全驗證，未安裝。請重新下載。" : "下載未完成，請檢查網路後重試。";
-                    showRetry("更新下載未完成", reason, this::manualCheck);
+                        e instanceof SecurityException ? "檔案未通過安全驗證，請重新下載。" : "下載未完成，可按重試繼續。";
+                    display(Stage.RETRY, reason);
                 });
             }
         });
     }
+
     private void finishProgress() {
         downloading = false;
         activeTransfer = null;
-        dismissLaunchCheck();
-        if (progress != null) { progress.dismiss(); progress = null; }
     }
-    private void dismissLaunchCheck() {
-        if (launchCheck != null) { launchCheck.dismiss(); launchCheck = null; }
+
+    private void allowInstallation() {
+        Activity a = activity();
+        if (!(a instanceof SetupActivity) || ready == null) return;
+        waitingForSourceReturn = true;
+        openInstallSourceSettings(a);
     }
-    private void showLaunchCheck(Activity a) {
-        if (!busy || downloading || progress != null || activity() != a
-                || (!manualCheck && !canInstallFromApp())
-                || PlaybackRecovery.isPlaybackActive() || dialog != null && dialog.isShowing()) return;
-        ProgressDialog checking = new ProgressDialog(a);
-        checking.setMessage("正在檢查藍色 M 更新…");
-        checking.setCancelable(false);
-        try {
-            checking.show();
-            launchCheck = checking;
-            main.postDelayed(() -> { if (launchCheck == checking) dismissLaunchCheck(); }, 2500);
-        } catch (RuntimeException unavailable) {
-            Log.w(TAG, "LAUNCH_CHECK_UI_DEFERRED");
-        }
+
+    private void requestInstall() {
+        if (!(activity() instanceof SetupActivity) || ready == null) return;
+        if (!canInstallFromApp()) { allowInstallation(); return; }
+        installRequested = true;
+        prefs.edit().remove("install_retry_after").apply();
+        installReady();
     }
-    private void showRetry(String title, String message, Runnable retry) {
-        Activity a = activity(); if (a == null) return;
-        dialog = new AlertDialog.Builder(a).setTitle(title).setMessage(message)
-            .setPositiveButton("重試", (d,w) -> { dialog = null; retry.run(); })
-            .setNegativeButton("稍後", (d,w) -> snooze()).setOnCancelListener(d -> snooze()).create();
-        showDialog(dialog);
-    }
-    private void showInstallSourcePermission(Activity a) {
-        dialog = new AlertDialog.Builder(a)
-            .setTitle("更新已下載")
-            .setMessage("要安裝已驗證的更新，請在 Android 設定允許藍色 M 作為安裝來源。")
-            .setPositiveButton("前往設定", (d, w) -> { dialog = null; openInstallSourceSettings(a); })
-            .setNegativeButton("稍後", (d, w) -> dialog = null)
-            .setOnCancelListener(d -> dialog = null)
-            .create();
-        showDialog(dialog);
-    }
+
     private void openInstallSourceSettings(Activity a) {
         if (activity() != a) return;
         try {
             a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:" + app.getPackageName())));
         } catch (RuntimeException unavailable) {
-            showError("請允許安裝更新", "請從 Android 設定允許藍色 M 安裝應用程式。已下載的更新會保留。");
+            waitingForSourceReturn = false;
+            display(Stage.RETRY, "請從 Android 設定允許藍色 M 安裝應用程式。已下載的檔案可繼續使用。");
         }
     }
+
     private void installReady() {
         Activity a = activity();
         Log.i(TAG, "INSTALL_GATE foreground=" + (a != null) + " ready=" + (ready != null)
             + " busy=" + busy + " playback=" + PlaybackRecovery.isPlaybackActive());
-        if (a == null || ready == null || busy) return;
-        boolean requestedByUser = manualCheck;
+        if (ready == null || busy) return;
+        display(Stage.READY, "");
+        if (a == null) return;
+        boolean requestedByUser = installRequested && a instanceof SetupActivity;
         manualCheck = false;
         if (PlaybackRecovery.isPlaybackActive()) {
             nextCheck = SystemClock.elapsedRealtime() + 60000;
@@ -575,21 +645,22 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                     .putString("update_status", "system_permission_required").apply();
                 Log.i(TAG, "INSTALL_WAITING_FOR_SOURCE " + ready.pkg + " " + ready.code);
             }
-            if (source == UpdatePolicy.InstallSourceAction.EXPLAIN) showInstallSourcePermission(a);
             return;
         }
         prefs.edit().remove("waiting_permission").apply();
         if (InstallResultReceiver.pendingAction != null) {
+            if (!requestedByUser) return;
             Intent confirmation = InstallResultReceiver.pendingAction;
             InstallResultReceiver.pendingAction = null;
+            installRequested = false;
             try {
-                finishProgress();
-                a.startActivity(confirmation);
                 prefs.edit().putString("update_status", "awaiting_system_install_result").apply();
+                display(Stage.INSTALLING, "請在 Android 確認安裝。");
+                a.startActivity(confirmation);
             } catch (RuntimeException e) {
                 InstallResultReceiver.pendingAction = confirmation;
                 Log.w(TAG, "SYSTEM_CONFIRMATION_DEFERRED");
-                showRetry("繼續安裝更新", "系統確認畫面尚未開啟，請按重試。已驗證的下載會保留。", this::installReady);
+                display(Stage.RETRY, "系統確認畫面尚未開啟。按重試可繼續安裝。");
             }
             return;
         }
@@ -616,8 +687,9 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
             main.post(this::check);
             return;
         }
+        if (!requestedByUser && Build.VERSION.SDK_INT < 31) return;
         UpdatePolicy.Item item = ready;
-        showInstallProgress("正在將已驗證的 " + item.label + " APK 交給 Android。");
+        display(Stage.INSTALLING, "正在將已驗證的 " + item.label + " 交給 Android。");
         busy = true;
         worker.execute(() -> {
             int sessionId = -1;
@@ -640,10 +712,11 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                 int committedId = sessionId;
                 main.post(() -> {
                     busy = false;
-                    if (activity() == null || PlaybackRecovery.isPlaybackActive()) {
+                    if (activity() == null || requestedByUser && activity() != a || PlaybackRecovery.isPlaybackActive()) {
                         finishProgress();
                         try { installer.abandonSession(committedId); } catch (RuntimeException ignored) { }
                         nextCheck = SystemClock.elapsedRealtime() + 60000;
+                        display(Stage.READY, "");
                         return;
                     }
                     try (PackageInstaller.Session session = installer.openSession(committedId)) {
@@ -653,14 +726,15 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                             .putLong("install_started", System.currentTimeMillis()).putString("update_status", "installing").commit();
                         session.commit(installCallback(committedId).getIntentSender());
                         Log.i(TAG, "INSTALL_SESSION_COMMITTED " + item.pkg + " " + item.code);
-                        showInstallProgress("正在等待 Android 完成安裝。");
+                        display(Stage.INSTALLING, "正在等待 Android 完成安裝。");
                         pollInstallResult();
                     } catch (Exception e) {
                         try { installer.abandonSession(committedId); } catch (RuntimeException ignored) { }
                         prefs.edit().remove("install_session").putString("update_status", "install_retry_later").apply();
                         finishProgress();
+                        installRequested = false;
                         Log.w(TAG, "INSTALL_COMMIT_RETRY " + e.getClass().getSimpleName());
-                        showRetry("尚未開始系統安裝", "Android 暫時無法開始安裝，請重試。已下載的 APK 仍可使用。", this::installReady);
+                        display(Stage.RETRY, "Android 暫時無法開始安裝。可用已下載的檔案重試。");
                     }
                 });
             } catch (Exception e) {
@@ -668,10 +742,11 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                 Log.w(TAG, "INSTALL_REJECTED " + e.getClass().getSimpleName());
                 main.post(() -> {
                     finishProgress(); busy = false; nextCheck = 0;
+                    installRequested = false;
                     PackageInfo currentPackage = installed(item.pkg);
                     if (currentPackage != null && currentPackage.getLongVersionCode() >= item.code) {
                         check();
-                    } else showRetry("尚未完成安裝", "請確認 Android 安裝權限與可用空間後重試。已下載的 APK 仍可使用。", this::installReady);
+                    } else display(Stage.RETRY, "請確認 Android 安裝權限和可用空間後重試。");
                 });
             }
         });
@@ -679,19 +754,6 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     private void pollInstallResult() {
         nextCheck = SystemClock.elapsedRealtime() + 3000;
         main.postDelayed(this::check, 3200);
-    }
-    private void showInstallProgress(String message) {
-        dismissLaunchCheck();
-        Activity a = activity();
-        if (a == null) return;
-        if (progress == null) {
-            progress = new ProgressDialog(a);
-            progress.setTitle("正在安裝更新");
-            progress.setCancelable(false);
-            progress.setMessage(message);
-            try { progress.show(); }
-            catch (RuntimeException unavailable) { progress = null; }
-        } else progress.setMessage(message);
     }
     private static String installResultMessage(int status) {
         switch (status) {
@@ -717,13 +779,6 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
         return PendingIntent.getBroadcast(app, sessionId, result, flags);
     }
-    private void showError(String title, String message) {
-        Activity a = activity();
-        if (a == null) return;
-        dialog = new AlertDialog.Builder(a).setTitle(title).setMessage(message).setPositiveButton("確定", (d, w) -> snooze())
-            .setOnCancelListener(d -> snooze()).create();
-        showDialog(dialog);
-    }
     @Override public void onActivityResumed(Activity a) {
         if (!PlaybackSignals.watchActivity(a.getClass().getName()) && !(a instanceof SetupActivity)) return;
         current = new WeakReference<>(a); resumed = true;
@@ -731,28 +786,30 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         if (!(a instanceof SetupActivity)) PlaybackRecovery.resume(a);
         boolean launch = checkOnOpen;
         checkOnOpen = false;
-        if (launch || !prefs.getString("ready_package", "").isEmpty()) nextCheck = 0;
-        if (downloading) showProgress();
-        else {
-            check();
-            if (launch && busy) main.postDelayed(() -> showLaunchCheck(a), 300);
+        if (stage != Stage.PAUSED && (launch || !prefs.getString("ready_package", "").isEmpty())) nextCheck = 0;
+        if (a instanceof SetupActivity && waitingForSourceReturn) {
+            waitingForSourceReturn = false;
+            if (canInstallFromApp() && ready != null) requestInstall();
         }
+        main.removeCallbacks(refreshEntry);
+        if (!(a instanceof SetupActivity)) main.post(refreshEntry);
+        renderCenter();
+        if (!downloading) check();
     }
     @Override public void onActivityPaused(Activity a) {
         if (current.get() == a) {
             resumed = false;
             manualCheck = false;
-            dismissLaunchCheck();
-            if (dialog != null) { nextCheck = 0; dialog.dismiss(); dialog = null; }
-            if (progress != null) { progress.dismiss(); progress = null; }
+            installRequested = false;
+            main.removeCallbacks(refreshEntry);
+            entry.clear();
         }
         PlaybackRecovery.pause(a);
     }
     @Override public void onActivityDestroyed(Activity a) {
         if (current.get() == a) {
-            dismissLaunchCheck();
-            if (dialog != null) { dialog.dismiss(); dialog = null; }
-            if (progress != null) { progress.dismiss(); progress = null; }
+            main.removeCallbacks(refreshEntry);
+            entry.clear();
             current.clear(); resumed = false;
         }
     }

@@ -43,6 +43,8 @@ public final class CheckUpdateContract {
         }
         if(ref instanceof MethodReference){
          MethodReference called=(MethodReference)ref;
+         require(!called.getDefiningClass().equals("Landroid/app/ProgressDialog;"),
+           "Update progress must stay inside the lifecycle-bound update center");
          if(called.getDefiningClass().equals("Lcom/sylong/bluem/update/UpdatePolicy;")&&called.getName().equals("installSourceAction")){
           require(m.getName().equals("installReady"),"Install-source permission gate outside installer");
           sourceDecisions++;
@@ -52,7 +54,7 @@ public final class CheckUpdateContract {
           sessionCommits++;
          }
          if(called.getDefiningClass().equals(c.getType())&&called.getName().equals("openInstallSourceSettings")){
-          require(m.getName().startsWith("lambda$showInstallSourcePermission$"),"Settings must be opened only after the explicit button click");
+          require(m.getName().equals("allowInstallation"),"Settings must be opened only after the explicit button click");
           manualSettingsCallbacks++;
          }
         }
@@ -83,7 +85,7 @@ public final class CheckUpdateContract {
     }
    }
    AndroidManifestBlock manifest=AndroidManifestBlock.load(zip.getInputStream(zip.getEntry("AndroidManifest.xml")));
-   int qa=0,liveServices=0;boolean revision=false,setupManifest=false,liveMetadata=false,manualPip=false;
+   int qa=0,liveServices=0,launchRoutes=0;boolean revision=false,setupManifest=false,entryManifest=false,liveMetadata=false,manualPip=false;
    Iterator<?> children=manifest.getApplicationElement().getElements();
    while(children.hasNext()){
     ResXmlElement element=(ResXmlElement)children.next();ResXmlAttribute name=element.searchAttributeByResourceId(android.R.attr.name);
@@ -101,15 +103,25 @@ public final class CheckUpdateContract {
     if("com.sylong.bluem.update.SetupActivity".equals(n)){
      setupManifest=true;require(element.searchAttributeByResourceId(android.R.attr.exported).getData()==0,"Setup activity must be private");
     }
+    if("com.sylong.bluem.update.EntryActivity".equals(n)){
+     entryManifest=true;require(element.searchAttributeByResourceId(android.R.attr.exported).getData()==0,"Entry activity must be private");
+    }
+    ResXmlAttribute target=element.searchAttributeByResourceId(android.R.attr.targetActivity);
+    if(target!=null && PatchApk.launcherAlias(element)){
+     require(!"com.google.android.apps.youtube.app.watchwhile.MainActivity".equals(target.getDataAsString()),
+       "Launcher alias bypasses first-time setup");
+     if("com.sylong.bluem.update.EntryActivity".equals(target.getDataAsString()))launchRoutes++;
+    }
    }
    require(qa==(Boolean.parseBoolean(args[1])?1:0),"QA receiver exposure mismatch");
    require(revision&&setupManifest&&setup&&checked==3&&mainHooks==1&&tlsHooks==2,"Incomplete startup/update/TLS contract");
    require(sourceIntents==1&&sourceDecisions==1&&manualSettingsCallbacks==1,
      "Missing explicit install-source permission gate in packaged updater");
    require(sessionCommits==1,"PackageInstaller must commit each new session from a single call site");
+   require(entryManifest&&launchRoutes>0,"Packaged launcher does not route to first-time setup");
    require(liveClass&&liveMetadata&&liveServices==1,"Incomplete authenticated TV live bridge");
    require(pipProviders==1&&manualPip,"Incomplete PiP default and opt-in contract");
   }
-  System.out.println("In-app update contract PASS: 3 native routes, 2 safe TLS backends, no browser/exit, one startup hook, private setup, explicit install-source settings, single install session commit, revision 12, original services, authenticated TV live bridge, PiP defaults off with opt-in, QA boundary");
+  System.out.println("In-app update contract PASS: private setup and launcher entry, background progress, explicit install-source settings, single install session commit, native startup and TLS hooks, original services, authenticated live bridge, PiP and QA boundaries");
  }
 }

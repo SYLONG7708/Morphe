@@ -1,4 +1,5 @@
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock;
+import com.reandroid.arsc.chunk.xml.ResXmlAttribute;
 import com.reandroid.arsc.chunk.xml.ResXmlElement;
 import com.android.tools.smali.dexlib2.Opcode;
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation;
@@ -44,6 +45,34 @@ public final class PatchApk {
         return new ImmutableMethod(method.getDefiningClass(), method.getName(), method.getParameters(),
             method.getReturnType(), method.getAccessFlags(), method.getAnnotations(), method.getHiddenApiRestrictions(), body);
     }
+    static boolean launcherAlias(ResXmlElement element) {
+        java.util.Iterator<ResXmlElement> filters = element.getElements("intent-filter");
+        while (filters.hasNext()) {
+            java.util.Iterator<ResXmlElement> categories = filters.next().getElements("category");
+            while (categories.hasNext()) {
+                ResXmlAttribute value = categories.next().searchAttributeByResourceId(android.R.attr.name);
+                if (value != null && "android.intent.category.LAUNCHER".equals(value.getDataAsString())) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void routeLauncher(ResXmlElement app) {
+        String entryName = "com.sylong.bluem.update.EntryActivity";
+        ResXmlElement entry = app.newElementAt(0, "activity");
+        entry.getOrCreateAndroidAttribute("name", android.R.attr.name).setDataAsString(entryName);
+        entry.getOrCreateAndroidAttribute("exported", android.R.attr.exported).setValueAsBoolean(false);
+        entry.getOrCreateAndroidAttribute("theme", android.R.attr.theme).setDataType(android.util.TypedValue.TYPE_REFERENCE);
+        entry.getOrCreateAndroidAttribute("theme", android.R.attr.theme).setData(android.R.style.Theme_NoDisplay);
+        java.util.Iterator<ResXmlElement> aliases = app.getElements("activity-alias");
+        while (aliases.hasNext()) {
+            ResXmlElement alias = aliases.next();
+            ResXmlAttribute target = alias.searchAttributeByResourceId(android.R.attr.targetActivity);
+            if (target != null && "com.google.android.apps.youtube.app.watchwhile.MainActivity".equals(target.getDataAsString())
+                    && launcherAlias(alias)) target.setDataAsString(entryName);
+        }
+    }
+
     static void patchManifest(AndroidManifestBlock m, int code, String versionName, boolean qa) {
         if (!"app.morphe.android.youtube".equals(m.getPackageName())) throw new IllegalArgumentException("Wrong base package");
         int icon = m.getIconResourceId();
@@ -59,6 +88,7 @@ public final class PatchApk {
             }
         }
         ResXmlElement app = m.getApplicationElement();
+        routeLauncher(app);
         ResXmlElement setup = app.newElement("activity");
         setup.getOrCreateAndroidAttribute("name", android.R.attr.name).setDataAsString("com.sylong.bluem.update.SetupActivity");
         setup.getOrCreateAndroidAttribute("exported", android.R.attr.exported).setValueAsBoolean(false);
