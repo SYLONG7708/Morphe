@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "channel": "blue-m-stable",
-  "sequence": 2026100936,
-  "published_at": "2026-12-12T04:44:25.532540+00:00",
+  "sequence": 2026100937,
+  "published_at": "2026-12-12T04:55:19.620699+00:00",
   "upstream": {
     "policy": "morphe-recommended-stable",
     "patches_version": "2.5.0",
@@ -15,10 +15,10 @@
   "packages": [
     {
       "package": "app.morphe.android.youtube",
-      "version_code": 2026100936,
+      "version_code": 2026100937,
       "version_name": "21.23.492",
       "size": 208569980,
-      "sha256": "320bcdd3f6099051e52d8ea5df48e1fb605db33b4ab045fbee8d3a546408fb19",
+      "sha256": "2755e9d1b8027d307bd8ef0e511c606ed7bb73a0734b07c9d2a9e00c1d9d8e8c",
       "abis": [
         "arm64-v8a",
         "armeabi-v7a",
@@ -27,7 +27,7 @@
       ],
       "min_sdk": 28,
       "signer_sha256": "7cee829c140e3ba32767e541e98d99a87214b80c7b3095692549131a2d6ebf02",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100936/BlueM-21.23.492-2026100936.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100937/BlueM-21.23.492-2026100937.apk"
     },
     {
       "package": "app.revanced.android.gms",
@@ -43,13 +43,13 @@
       ],
       "min_sdk": 21,
       "signer_sha256": "0b6c9515afb195fac59601696ba0a7907a0b217ccf720b43148427ccf64343e7",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100936/MicroG-7.6.1.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100937/MicroG-7.6.1.apk"
     }
   ],
   "client": {
     "revision": 12,
-    "fingerprint": "3532a4eadcfaec9734d86f279a69d4b7e49a0a5a6a554d89546de1f430ed83a0",
-    "source_commit": "c6e7e26ed8a05c765141cda5cc726a93fb8de8a9"
+    "fingerprint": "d14eff89ec74d40451baed416bf0e68c8a8b5a63b23d64e2e415d290aa944f68",
+    "source_commit": "a513df0647307d75d878dfa914056ef786b18284"
   },
   "playback": {
     "schema": 1,
