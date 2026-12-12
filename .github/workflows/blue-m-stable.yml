@@ -15,6 +15,7 @@ on:
       - 'bluem/**'
       - 'tools/bluem_probe.py'
       - 'tools/test_bluem_probe.py'
+      - 'tools/ci_retry.py'
       - '.github/workflows/blue-m-stable.yml'
 
 permissions:
@@ -64,7 +65,7 @@ jobs:
           key: blue-m-google-${{ hashFiles('bluem/selection.json') }}
       - name: Build and verify without signing secrets
         if: steps.probe.outputs.changed == 'true'
-        run: python bluem/cloud.py assemble
+        run: python tools/ci_retry.py --attempts 2 -- python bluem/cloud.py assemble
       - name: Pass verified unsigned artifacts
         if: steps.probe.outputs.changed == 'true'
         uses: actions/upload-artifact@v4

@@ -31,6 +31,18 @@ class MorpheGuardTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_validation_subprocess_receives_configured_java_home(self):
+        toolchain = self.root / "jdk"
+        java = toolchain / "bin/java"
+        instance = guard.Guard(dict(self.config, java=str(java)))
+        with patch.object(guard.subprocess, "Popen") as launch:
+            launch.return_value.communicate.return_value = ("passed", None)
+            launch.return_value.returncode = 0
+            instance.command(["python", "-m", "unittest"])
+        environment = launch.call_args.kwargs["env"]
+        self.assertEqual(str(toolchain), environment["JAVA_HOME"])
+        self.assertTrue(environment["PATH"].startswith(str(java.parent) + guard.os.pathsep))
+
     def test_same_failure_on_repeated_schedule_deduplicates_by_source(self):
         first = guard.incident_for(self.run, "release.yml", self.now)
         self.run["id"] = 456
@@ -86,6 +98,42 @@ class MorpheGuardTest(unittest.TestCase):
         ]})
         with self.assertRaisesRegex(RuntimeError, "Verification failed"):
             instance.wait_run("release.yml", "main", "a" * 40, time.time())
+
+    def test_public_bluem_watch_with_no_cli_login(self):
+        config = dict(self.config, workflows=["blue-m-stable.yml"])
+        instance = guard.Guard(config)
+        instance._github_authenticated = False
+        endpoint = f"repos/{guard.REPOSITORY}/actions/workflows/blue-m-stable.yml"
+        from io import BytesIO
+        with patch.object(guard, "urlopen", return_value=BytesIO(b'{"state":"active"}')) as public:
+            self.assertEqual("active", instance.api(endpoint)["state"])
+            self.assertEqual("https://api.github.com/" + endpoint, public.call_args.args[0].full_url)
+        with self.assertRaisesRegex(RuntimeError, "GitHub authentication"):
+            instance.api(endpoint + "/enable", method="PUT")
+        with self.assertRaisesRegex(RuntimeError, "GitHub authentication"):
+            instance.api("repos/other/project/actions/workflows")
+    
+    def test_worker_does_not_inherit_signing_or_github_credentials(self):
+        with patch.dict(guard.os.environ, {"GH_TOKEN": "dummy", "KEYSTORE_PASSWORD": "dummy",
+                                           "NOTION_TOKEN": "dummy", "PYTHONUTF8": "1"}):
+            env = guard.unattended_env(repair_worker=True)
+            self.assertNotIn("GH_TOKEN", env)
+            self.assertNotIn("KEYSTORE_PASSWORD", env)
+            self.assertNotIn("NOTION_TOKEN", env)
+            self.assertEqual("1", env["PYTHONUTF8"])
+
+    def test_local_candidate_is_not_reported_as_a_public_release(self):
+        instance = guard.Guard(dict(self.config, workflows=["blue-m-stable.yml"]))
+        instance._github_authenticated = False
+        incident = dict(guard.incident_for(self.run, "release.yml", self.now), workflow="blue-m-stable.yml")
+        instance.scan = Mock(return_value=({}, [incident]))
+        instance.repair = Mock(return_value={"candidate_only": True, "tests_passed": True})
+        instance.cycle()
+        self.assertEqual("local_repair_ready", guard.read_json(instance.status_file)["phase"])
+        instance.state["incidents"][incident["key"]]["next_attempt"] = 0
+        instance.repair.reset_mock()
+        instance.cycle()
+        instance.repair.assert_not_called()
 
     def fixture_source(self):
         before = {}

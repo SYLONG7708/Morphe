@@ -97,6 +97,9 @@ public final class PatchApk {
             patchManifest(m, Integer.parseInt(args[2]), args[3], Boolean.parseBoolean(args[4]));
             try (OutputStream manifestOut = Files.newOutputStream(out.resolve("AndroidManifest.xml"))) { m.writeBytes(manifestOut); }
             PipDefaults.patchResources(apk, out);
+            DarkThemeDefaults.Binding theme = DarkThemeDefaults.find(apk);
+            DarkThemeDefaults.resources(apk, out);
+            int themeDefaults = 0;
             int hits = 0, gmsHooks = 0, tlsHooks = 0, tlsClasses = 0, pipProviders = 0;
             int nextDexIndex = 1;
             for (ZipEntry entry : Collections.list(apk.entries())) {
@@ -117,7 +120,8 @@ public final class PatchApk {
                 boolean tlsGuard = isTlsGuard(main);
                 if (tlsGuard) tlsClasses++;
                 boolean pipProvider = PipDefaults.isProvider(main);
-                if (!main.getType().equals(MAIN) && !main.getType().equals(GMS) && !tlsGuard && !pipProvider) {
+                boolean appearanceDefaults = theme.matches(main);
+                if (!main.getType().equals(MAIN) && !main.getType().equals(GMS) && !tlsGuard && !pipProvider && !appearanceDefaults) {
                     replacements.add(main);
                     continue;
                 }
@@ -125,7 +129,11 @@ public final class PatchApk {
                 if (pipProvider) pipProviders++;
                 List<Method> methods = new ArrayList<>();
                 for (Method method : main.getMethods()) {
-                    if (method.equals(pipDefault)) {
+                    Method appearance = appearanceDefaults ? DarkThemeDefaults.patch(method, theme) : method;
+                    if (appearance != method) {
+                        methods.add(appearance);
+                        themeDefaults++; changed = true;
+                    } else if (method.equals(pipDefault)) {
                         methods.add(pipDefault);
                         changed = true;
                     } else if (tlsGuard && method.getImplementation() != null) {
@@ -181,6 +189,7 @@ public final class PatchApk {
                         dex.getOpcodes(), replacements);
                 System.out.println("Patched update/startup hooks in " + entry.getName());
             }
+            if (themeDefaults != 1) throw new IllegalStateException("Expected one native dark appearance default");
             if (pipProviders != 1) throw new IllegalStateException("Expected one native PiP default provider, got " + pipProviders);
             if (hits != 1) throw new IllegalStateException("Expected one lifecycle hook, got " + hits);
             if (gmsHooks != 3) throw new IllegalStateException("Expected three MicroG startup hooks, got " + gmsHooks);

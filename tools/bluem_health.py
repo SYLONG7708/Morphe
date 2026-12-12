@@ -77,6 +77,7 @@ def audit(guard):
     previous = guard.state.get("blue_m_release", {}).get("result", {}).get("sequence", 0)
     tag = validate(manifest, release, previous)
     checked = []
+    pending = []
     for item in manifest["packages"]:
         cached = probe / (item["sha256"] + ".apk")
         def matches(path):
@@ -84,6 +85,14 @@ def audit(guard):
                 return False
             with path.open("rb") as stream:
                 return hashlib.file_digest(stream, "sha256").hexdigest() == item["sha256"]
+        desktop_cache = guard.config.get("bluem_desktop_cache")
+        if desktop_cache:
+            desktop_asset = Path(desktop_cache) / (item["sha256"] + ".apk")
+            if not matches(desktop_asset) and not matches(cached):
+                pending.append(item["package"])
+                continue
+            checked.append({"package": item["package"], "sha256": item["sha256"], "size": item["size"]})
+            continue
         if not matches(cached):
             temporary = cached.with_suffix(".partial")
             download(item["url"], temporary)
@@ -96,6 +105,6 @@ def audit(guard):
                            "--proto-redir", "=https", item["url"], "-o", os.devnull], timeout=120)
         checked.append({"package": item["package"], "sha256": item["sha256"], "size": item["size"]})
     result = {"tag": tag, "sequence": sequence, "commit": sha, "verified_at": utc(),
-              "public_download_hashes_verified": True, "packages": checked}
+              "public_download_hashes_verified": not pending, "packages": checked, "desktop_assets_pending": pending}
     write_json(probe / "result.json", result)
     return result
