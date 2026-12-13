@@ -63,12 +63,24 @@ jobs:
           cp "$no_license_apk" verification/SyMorphe-no-license-verification.apk
 
       - name: Upload verification APK and reports
+        id: upload_verification
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: symorphe-verification
           if-no-files-found: warn
           compression-level: 0
-          path: |
+          path: &verification_paths |
             verification/*.apk
             app/build/reports/**
+
+      # A timed-out upload can reserve the first name. The retry must succeed.
+      - name: Retry verification APK and reports upload
+        if: ${{ !cancelled() && steps.upload_verification.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: symorphe-verification-retry
+          if-no-files-found: error
+          compression-level: 0
+          path: *verification_paths
