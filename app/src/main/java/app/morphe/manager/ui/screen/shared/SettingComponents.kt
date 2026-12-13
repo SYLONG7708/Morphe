@@ -57,16 +57,23 @@ fun cardFill(): Color = ThemeTraitsDefaults.surfaceColor(MaterialTheme.colorSche
  * In a [SettingsGroup] it is a row of the group, shaped and outlined by its place among the rows,
  * and [cornerRadius] goes unused. Cards inside it are cards again. A [shape] given outright, as a
  * lazy list does from each row's index, is taken over [cornerRadius] and eased into as it changes.
+ *
+ * @param foldsOnClick Whether [onClick] folds content out of the card or back in. The fold answers
+ *   the tap then: a ripple keeps the size the card had when pressed and stands as a circle in it.
+ * @param borderMarksState Whether the border is the only mark of a state, such as a picked card,
+ *   so it stays where the appearance settings take outlines off, see [CardBorder].
  */
 @Composable
 fun SurfaceCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
+    foldsOnClick: Boolean = false,
     elevation: Dp = Defaults.CardElevation,
     cornerRadius: Dp = Defaults.CornerLarge,
     showBorder: Boolean = false,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    borderMarksState: Boolean = false,
     color: Color = cardFill(),
     shape: CornerBasedShape? = null,
     content: @Composable () -> Unit
@@ -77,6 +84,7 @@ fun SurfaceCard(
         ?: shape?.let { animateCornersAsState(it) }
         ?: RoundedCornerShape(cornerRadius)
     val border = when {
+        showBorder && borderMarksState -> CardBorder.state(borderColor)
         showBorder -> CardBorder.of(borderColor)
         group != null -> CardBorder.of(appAccentBorder(null))
         else -> null
@@ -94,7 +102,7 @@ fun SurfaceCard(
             .fillMaxWidth()
             .then(
                 if (onClick != null) {
-                    Modifier.shapedClickable(shape, enabled = enabled, onClick = onClick)
+                    Modifier.shapedClickable(shape, enabled = enabled, press = !foldsOnClick, onClick = onClick)
                 } else Modifier
             ),
         shape = shape,
@@ -239,7 +247,7 @@ fun ThemedIcon(
 @Composable
 fun StatusCirclePlaceholder(
     modifier: Modifier = Modifier,
-    size: Dp = 28.dp,
+    size: Dp = SelectionMarkSize,
     color: Color = MaterialTheme.colorScheme.outlineVariant
 ) {
     Spacer(
@@ -298,7 +306,7 @@ fun StatusCircleIcon(
     containerColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 28.dp
+    size: Dp = SelectionMarkSize
 ) {
     // Callers tint the circle translucent, which leaves the icon on a blend of the tint and the
     // surface rather than on the container the palette paired it with
@@ -369,14 +377,19 @@ fun IconTextRow(
 /**
  * Settings item card wrapper.
  * Private component used by settings item variants.
+ *
+ * @param foldsOnClick See [SurfaceCard].
+ * @param borderMarksState See [SurfaceCard].
  */
 @Composable
 fun SettingsItemCard(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    foldsOnClick: Boolean = false,
     showBorder: Boolean = false,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    borderMarksState: Boolean = false,
     color: Color = cardFill(),
     shape: CornerBasedShape? = null,
     content: @Composable () -> Unit
@@ -384,10 +397,12 @@ fun SettingsItemCard(
     SurfaceCard(
         onClick = onClick,
         enabled = enabled,
+        foldsOnClick = foldsOnClick,
         elevation = 1.dp,
         cornerRadius = Defaults.CornerLarge,
         showBorder = showBorder,
         borderColor = borderColor,
+        borderMarksState = borderMarksState,
         color = color,
         shape = shape,
         modifier = modifier

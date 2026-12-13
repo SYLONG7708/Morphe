@@ -26,6 +26,7 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.work.WorkManager
 import app.morphe.manager.data.platform.Filesystem
 import app.morphe.manager.di.*
+import app.morphe.manager.domain.backup.AutoBackup
 import app.morphe.manager.domain.bundles.PatchBundleSource.Extensions.avatarUrls
 import app.morphe.manager.domain.manager.PreferencesManager
 import app.morphe.manager.domain.repository.BlocklistRepository
@@ -33,9 +34,10 @@ import app.morphe.manager.domain.repository.InstalledAppRepository
 import app.morphe.manager.domain.repository.PatchBundleRepository
 import app.morphe.manager.domain.update.BundledEcosystemProvisioner
 import app.morphe.manager.license.DeviceLicenseManager
-import app.morphe.manager.domain.repository.PatchBundleRepository.Companion.DEFAULT_SOURCE_UID
+import app.morphe.manager.network.api.AccessTokens
 import app.morphe.manager.notification.NotificationChannels
 import app.morphe.manager.notification.PatchingNotifications
+import app.morphe.manager.notification.UpdateNotificationDelivery
 import app.morphe.manager.notification.UpdateNotifications
 import app.morphe.manager.ui.screen.shared.AppIconPixels
 import app.morphe.manager.util.*
@@ -48,10 +50,10 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.zhanghai.android.appiconloader.coil.AppIconFetcher
 import me.zhanghai.android.appiconloader.coil.AppIconKeyer
+import okhttp3.OkHttpClient
 import org.koin.android.ext.android.inject
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
@@ -92,11 +94,15 @@ class ManagerApplication : Application() {
     private val scope = MainScope()
     private val licensedRuntimeGate = LicensedRuntimeGate()
     private val prefs: PreferencesManager by inject()
+    private val tokens: AccessTokens by inject()
     private val patchBundleRepository: PatchBundleRepository by inject()
     private val bundledEcosystemProvisioner: BundledEcosystemProvisioner by inject()
     private val blocklistRepository: BlocklistRepository by inject()
     private val fs: Filesystem by inject()
     private val installedAppRepository: InstalledAppRepository by inject()
+    private val autoBackup: AutoBackup by inject()
+    private val updateDelivery: UpdateNotificationDelivery by inject()
+    private val okHttpClient: OkHttpClient by inject()
 
     /** Locales the app's own strings resolve in, null until [observeLanguage] first reads them. */
     private val stringLocales = MutableStateFlow<LocaleList?>(null)
@@ -129,6 +135,8 @@ class ManagerApplication : Application() {
 
         // Set before anything can ask for an avatar, so the first one read already comes from disk
         AvatarCache.useDiskCache(fs.avatarCacheDir)
+        // The same for Play Store icons, which share the client so its HTTP cache decides when to ask again
+        PlayStoreIcons.init(fs.playStoreIconCacheDir, okHttpClient)
 
         // App icon loader (Coil)
         // Non-adaptive icons are drawn as they are rather than shrunk onto a white plate: icon
@@ -139,6 +147,9 @@ class ManagerApplication : Application() {
                 .components {
                     add(AppIconKeyer())
                     add(AppIconFetcher.Factory(AppIconPixels, shrinkNonAdaptiveIcons, this@ManagerApplication))
+                    // Apps with no icon on the device show theirs from the Play Store
+                    add(PlayStoreIconKeyer())
+                    add(PlayStoreIconFetcher.Factory())
                 }
                 .build()
         )
@@ -172,33 +183,20 @@ class ManagerApplication : Application() {
     }
 
     private fun startLicensedRuntime() {
-
-        // Preload preferences and kick off background worker/FCM sync
+        // Preload preferences and kick off background update checks
         scope.launch {
             prefs.preload()
 
-            // A restored backup carries the token of the device it came from, and nothing here
-            // can tell whose it is, so this data starts without one and the user enters theirs
-            if (fs.isFirstRunForThisData) prefs.gitHubPat.update("")
-
-            // Use WorkManager on every device; no private Firebase configuration is required.
-            val notificationsEnabled = prefs.backgroundUpdateNotifications.get()
-            val automaticUpdatesEnabled = prefs.automaticEcosystemUpdates.get()
-            val useManagerPrereleases = prefs.useManagerPrereleases.get()
-            val usePatchesPrereleases = prefs.bundlePrereleasesEnabled.get()
-                .contains(PatchBundleRepository.DEFAULT_SOURCE_UID.toString())
-            if (notificationsEnabled || automaticUpdatesEnabled) {
-                UpdateCheckWorker.schedule(this@ManagerApplication, prefs.updateCheckInterval.get())
-                UpdateCheckWorker.runNow(this@ManagerApplication)
-            } else {
-                UpdateCheckWorker.cancel(this@ManagerApplication)
+            // A restored backup carries the tokens of the device it came from, and nothing here
+            // can tell whose they are, so this data starts without any and the user enters theirs.
+            // The backup folder goes too, as its grant stayed on that device
+            if (fs.isFirstRunForThisData) {
+                tokens.clear()
+                autoBackup.disable()
             }
+
+            updateDelivery.sync(runNow = true)
             WorkManager.getInstance(this@ManagerApplication).cancelUniqueWork(LEGACY_AUTO_PATCH_WORK)
-            syncFcmTopics(
-                notificationsEnabled = notificationsEnabled,
-                useManagerPrereleases = useManagerPrereleases,
-                usePatchesPrereleases = usePatchesPrereleases,
-            )
         }
 
         // First touch of the repository builds the Ktor client, which costs seconds on a cold
@@ -223,13 +221,13 @@ class ManagerApplication : Application() {
             blocklistRepository.refresh()
             patchBundleRepository.logBlockedSources()
         }
-
     }
 
     private fun registerActivityTracking() {
         // Fresh-start cleanup and the work that waits for a screen
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var firstActivityCreated = false
+            private var startedActivityCount = 0
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
                 if (firstActivityCreated) return
@@ -240,12 +238,12 @@ class ManagerApplication : Application() {
                 // We do not want to call onFreshProcessStart() if there is state to restore.
                 // This can happen on system-initiated process death
                 if (savedInstanceState == null) {
-                    Log.d(tag, "Fresh process created")
+                    Log.d(LOG_TAG, "Fresh process created")
                     onFreshProcessStart()
-                } else Log.d(tag, "System-initiated process death detected")
+                } else Log.d(LOG_TAG, "System-initiated process death detected")
             }
 
-            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityStarted(activity: Activity) { startedActivityCount++ }
             override fun onActivityResumed(activity: Activity) {
                 resumedActivityCount++
                 PatchingNotifications.cancelResults(this@ManagerApplication)
@@ -255,7 +253,13 @@ class ManagerApplication : Application() {
                 }
             }
             override fun onActivityPaused(activity: Activity) { resumedActivityCount-- }
-            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivityStopped(activity: Activity) {
+                // Settings only change while a screen is open, so leaving the app is when there
+                // is something new to back up
+                if (--startedActivityCount == 0 && !activity.isChangingConfigurations) {
+                    scope.launch { autoBackup.scheduleNext() }
+                }
+            }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}
         })
@@ -344,7 +348,7 @@ class ManagerApplication : Application() {
 
         runCatching {
             ShortcutManagerCompat.setDynamicShortcuts(this, shortcuts)
-        }.onFailure { Log.w(tag, "Failed to publish launcher shortcuts", it) }
+        }.onFailure { Log.w(LOG_TAG, "Failed to publish launcher shortcuts", it) }
     }
 
     private fun shortcutIntent(action: String) = Intent(this, MainActivity::class.java).apply {
@@ -382,7 +386,7 @@ class ManagerApplication : Application() {
         // Suspends until sources are ready, then loads them all in parallel, a fallback only for
         // a source whose own picture does not load
         scope.launch(Dispatchers.IO) {
-            patchBundleRepository.sources.first { it.isNotEmpty() }.forEach { bundle ->
+            patchBundleRepository.awaitSnapshot().sources.forEach { bundle ->
                 launch {
                     val avatarUrls = bundle.avatarUrls
                     loadAvatar(avatarUrls.primary, avatarUrls.fallback)

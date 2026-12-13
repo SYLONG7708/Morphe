@@ -92,7 +92,6 @@ class VerifiedYouTubeSourceDownloader(
             }
             httpService.downloadToFile(
                 saveLocation = partial,
-                threads = DOWNLOAD_THREADS,
                 builder = {
                     url(candidate.downloadUrl)
                     header(
@@ -189,7 +188,7 @@ class VerifiedYouTubeSourceDownloader(
                 "APK requires Android API $minSdk; this device is API ${Build.VERSION.SDK_INT}"
             )
         }
-        val nativeAbis = NativeLibs.extractAbisFromApk(file)
+        val nativeAbis = NativeLibs.abisOf(file)
         if (!sourceAbiCompatible(nativeAbis, Build.SUPPORTED_ABIS.toList())) {
             return YouTubeSourceDownloadResult.Failure(
                 "APK architecture ${nativeAbis.joinToString()} cannot run on " +
@@ -223,7 +222,6 @@ class VerifiedYouTubeSourceDownloader(
 
     private companion object {
         const val TAG = "AutoPatch YouTube"
-        const val DOWNLOAD_THREADS = 4
         const val MIN_APK_BYTES = 1_000_000L
         const val SHA256_HEX_LENGTH = 64
         val PINNED_GOOGLE_YOUTUBE_SIGNERS = setOf(

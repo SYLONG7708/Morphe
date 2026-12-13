@@ -20,7 +20,8 @@ import app.morphe.manager.domain.repository.PatchBundleRepository
 import app.morphe.manager.network.service.HttpService
 import app.morphe.manager.network.utils.getOrThrow
 import app.morphe.manager.util.PM
-import app.morphe.manager.util.compareVersions
+import app.morphe.manager.util.bundleVersions
+import app.morphe.patcher.patch.compareVersions
 import app.morphe.manager.util.sha256OrNull
 import io.ktor.client.request.header
 import io.ktor.client.request.url
@@ -94,7 +95,7 @@ class EcosystemUpdateCoordinator(
             var microg = resolveMicroG(manifest.microg, profile)
 
             val mayUseCurrentNetwork =
-                prefs.allowMeteredUpdates.get() || !networkInfo.isMetered()
+                prefs.autoUpdates.get().downloadsOnLaunch(networkInfo.isMetered())
             val prepareBackgroundUpdates =
                 prefs.automaticEcosystemUpdates.get() && (mayUseCurrentNetwork || allowUnsafeNetwork)
             var patches = resolvePatches(manifest.patches)
@@ -200,19 +201,10 @@ class EcosystemUpdateCoordinator(
                 // the YouTube patch/install stage from racing ahead of its MicroG dependency.
                 sessionInstaller.installInternal(localFile)
             } catch (_: SessionDeadException) {
-                sessionInstaller.launchIntentInstall(localFile)
-                InstallResult.Failure(
-                    "Android opened its fallback installer; reopen SyMorphe after " +
-                        "confirming MicroG to continue"
-                )
+                sessionInstaller.installWithIntent(localFile)
             }
 
-            else -> {
-                // Android deliberately requires confirmation for ordinary installers. Launching
-                // the system UI is the maximum automation available without privileged access.
-                sessionInstaller.launchIntentInstall(localFile)
-                InstallResult.Success
-            }
+            else -> sessionInstaller.installWithIntent(localFile)
         }
 
         if (result !is InstallResult.Success) {
@@ -348,7 +340,7 @@ class EcosystemUpdateCoordinator(
         val bundleChanged = if (record == null) {
             patchedInfo != null
         } else {
-            val usedVersions = installedAppRepository.getBundleVersionsForApp(record.currentPackageName)
+            val usedVersions = record.bundleVersions
             val currentVersions = patchBundleRepository.sources.first().associate { it.uid to it.version }
             usedVersions.isEmpty() || usedVersions.any { (uid, used) ->
                 used != null && currentVersions[uid] != null && currentVersions[uid] != used
@@ -404,11 +396,7 @@ class EcosystemUpdateCoordinator(
      * this SDK, and only fall back to an experimental version when no stable target exists.
      */
     private suspend fun preferredYouTubeVersion(): String? {
-        val enabledUids = patchBundleRepository.sources.first()
-            .filter { it.enabled }
-            .mapTo(mutableSetOf()) { it.uid }
-        val candidates = patchBundleRepository.bundleInfoFlow.first()
-            .filterKeys { it in enabledUids }
+        val candidates = patchBundleRepository.awaitSnapshot().enabledInfo
             .values
             .flatMap { it.patches }
             .flatMap { it.compatiblePackages.orEmpty() }
@@ -475,20 +463,7 @@ class EcosystemUpdateCoordinator(
                 saveLocation = partial,
                 builder = { url(artifact.url) },
             )
-            check(validateDownloadedArtifact(partial, artifact)) {
-                "Downloaded ${artifact.name} failed integrity or compatibility verification"
-            }
-
-            artifact.signatureUrl?.let { signatureUrl ->
-                validateArtifactUrl(signatureUrl)
-                val detached = http.request<String> {
-                    url(signatureUrl)
-                    header(HttpHeaders.CacheControl, "no-cache")
-                }.getOrThrow()
-                check(verifier.verifyFile(partial, detached)) {
-                    "Detached signature verification failed for ${artifact.name}"
-                }
-            }
+            verifyDownload(partial, artifact)
 
             runCatching {
                 Files.move(
@@ -506,6 +481,25 @@ class EcosystemUpdateCoordinator(
             }
             destination
         }
+
+    /** Shared with the interactive updater. Only checked files may reach an installer. */
+    internal suspend fun verifyDownload(file: File, artifact: UpdateArtifact) {
+        validateArtifactUrl(artifact.url)
+        check(validateDownloadedArtifact(file, artifact)) {
+            "Downloaded ${artifact.name} failed integrity or compatibility verification"
+        }
+
+        artifact.signatureUrl?.let { signatureUrl ->
+            validateArtifactUrl(signatureUrl)
+            val detached = http.request<String> {
+                url(signatureUrl)
+                header(HttpHeaders.CacheControl, "no-cache")
+            }.getOrThrow()
+            check(verifier.verifyFile(file, detached)) {
+                "Detached signature verification failed for ${artifact.name}"
+            }
+        }
+    }
 
     private suspend fun validateDownloadedArtifact(file: File, artifact: UpdateArtifact): Boolean {
         if (!file.isFile) return false

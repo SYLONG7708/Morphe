@@ -6,14 +6,16 @@
 package app.morphe.manager.patcher.patch
 
 import app.morphe.patcher.patch.Compatibility
+import app.morphe.patcher.patch.FormFactor
 import app.morphe.patcher.patch.Patch
+import app.morphe.patcher.patch.appliesTo
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.patch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import app.morphe.patcher.patch.patch as unifiedPatch
 
 /**
  * The keys selections and options name patches by. The patcher resolves a selection with them,
@@ -22,35 +24,35 @@ import app.morphe.patcher.patch.patch as unifiedPatch
 class PatchKeysTest {
     private val app = "com.example.app"
 
-    private fun patch(name: String, vararg packages: String) = bytecodePatch(name = name) {
+    private fun patchOf(name: String, vararg packages: String) = patch(name = name) {
         packages.forEach { compatibleWith(Compatibility(packageName = it, name = it)) }
     }
 
-    private fun universal(name: String) = bytecodePatch(name = name) {
+    private fun universal(name: String) = patch(name = name) {
         compatibleWith(Compatibility(description = "Any app"))
     }
 
     @Test
     fun `a patch applies to the packages it names and to none else`() {
-        assertTrue(patch("Ads", app).compatibleWith(app))
-        assertFalse(patch("Ads", "com.other").compatibleWith(app))
+        assertTrue(patchOf("Ads", app).appliesTo(app))
+        assertFalse(patchOf("Ads", "com.other").appliesTo(app))
     }
 
     @Test
     fun `a patch that names no package, or a target of any package, applies everywhere`() {
-        assertTrue(bytecodePatch(name = "Theme") {}.compatibleWith(app))
-        assertTrue(universal("Theme").compatibleWith(app))
+        assertTrue(bytecodePatch(name = "Theme") {}.appliesTo(app))
+        assertTrue(universal("Theme").appliesTo(app))
     }
 
     @Test
     fun `a patch with an empty compatibility list applies nowhere`() {
-        assertFalse(bytecodePatch(name = "Nothing") { compatibleWith() }.compatibleWith(app))
+        assertFalse(bytecodePatch(name = "Nothing") { compatibleWith() }.appliesTo(app))
     }
 
     @Test
     fun `patches are keyed by name, leaving out those for other packages`() {
-        val ads = patch("Ads", app)
-        val keyed = listOf(ads, patch("Other", "com.other"), universal("Theme")).keyedFor(app)
+        val ads = patchOf("Ads", app)
+        val keyed = listOf(ads, patchOf("Other", "com.other"), universal("Theme")).keyedFor(app)
 
         assertEquals(setOf("Ads", "Theme"), keyed.keys)
         assertSame(ads, keyed["Ads"])
@@ -59,7 +61,7 @@ class PatchKeysTest {
     @Test
     fun `the most specific of same-named patches keeps the plain name`() {
         val generic = universal("Ads")
-        val specific = patch("Ads", app)
+        val specific = patchOf("Ads", app)
 
         val keyed = listOf(generic, specific).keyedFor(app)
 
@@ -68,11 +70,25 @@ class PatchKeysTest {
     }
 
     @Test
+    fun `same-named patches of other builds are left out rather than told apart`() {
+        fun build(formFactor: FormFactor) = patch(name = "Ads") {
+            compatibleWith(Compatibility(packageName = app, name = app, formFactor = formFactor))
+        }
+        val phone = build(FormFactor.MOBILE)
+        val tv = build(FormFactor.TV)
+
+        val keyed = listOf(phone, tv).keyedFor(app, FormFactor.TV)
+
+        assertEquals(setOf("Ads"), keyed.keys)
+        assertSame(tv, keyed["Ads"])
+    }
+
+    @Test
     fun `a suffix already taken by a patch of that name is skipped`() {
         val keys = uniqueKeys(
             listOf("Ads", "Ads", "Ads (2)"),
             name = { it },
-            compatibilityKey = { "" }
+            packageNames = { null }
         )
 
         assertEquals(listOf("Ads", "Ads (3)", "Ads (2)"), keys)
@@ -80,7 +96,7 @@ class PatchKeysTest {
 
     @Test
     fun `keys do not depend on the order the bundle lists the patches in`() {
-        val patches: List<Patch> = listOf(universal("Ads"), patch("Ads", app), patch("Ads", app, "com.other"))
+        val patches: List<Patch> = listOf(universal("Ads"), patchOf("Ads", app), patchOf("Ads", app, "com.other"))
 
         val forward = patches.keyedFor(app)
         val backward = patches.reversed().keyedFor(app)
@@ -90,8 +106,10 @@ class PatchKeysTest {
 
     @Test
     fun `unified and legacy patches keep distinct stable selection keys`() {
-        val legacy = universal("Ads")
-        val unified = unifiedPatch(name = "Ads") {
+        val legacy = bytecodePatch(name = "Ads") {
+            compatibleWith(Compatibility(description = "Any app"))
+        }
+        val unified = patch(name = "Ads") {
             compatibleWith(Compatibility(packageName = app, name = app))
         }
         val patches = listOf(legacy, unified)

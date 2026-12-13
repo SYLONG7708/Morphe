@@ -10,40 +10,29 @@
 
 package app.morphe.manager.ui.viewmodel
 
-import org.koin.core.component.KoinComponent
-import org.koin.core.component.inject
-
 import android.app.Application
-import android.content.*
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.runtime.*
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.morphe.manager.BuildConfig
 import app.morphe.manager.R
-import app.morphe.manager.data.platform.Filesystem
 import app.morphe.manager.data.platform.NetworkInfo
+import app.morphe.manager.domain.installer.ApkInstaller
 import app.morphe.manager.domain.installer.InstallCancelledException
 import app.morphe.manager.domain.installer.InstallResult
 import app.morphe.manager.domain.installer.InstallerManager
-import app.morphe.manager.domain.installer.SessionInstaller
-import app.morphe.manager.domain.installer.awaitHandedOffInstall
 import app.morphe.manager.domain.manager.PreferencesManager
 import app.morphe.manager.domain.repository.ManagerUpdateRepository
-import app.morphe.manager.domain.update.DetachedSignatureVerifier
 import app.morphe.manager.network.api.ReleaseAPI
 import app.morphe.manager.network.dto.ReleaseAsset
-import app.morphe.manager.network.service.AssetDownloader
-import app.morphe.manager.network.service.HttpService
-import app.morphe.manager.network.utils.getOrThrow
 import app.morphe.manager.ui.screen.shared.UserMessages
 import app.morphe.manager.util.*
-import io.ktor.client.request.url
 import kotlinx.coroutines.*
-import java.io.File
-import java.io.IOException
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 
 /**
  * Drives the manager self-update, from the release lookup down to handing the APK to an
@@ -55,22 +44,11 @@ class UpdateViewModel(
     private val messages: UserMessages,
     private val releaseAPI: ReleaseAPI,
     private val managerUpdateRepository: ManagerUpdateRepository,
-    private val assetDownloader: AssetDownloader,
-    private val sessionInstaller: SessionInstaller,
     private val networkInfo: NetworkInfo,
-    fs: Filesystem,
     private val prefs: PreferencesManager,
-    private val installerManager: InstallerManager
-) : ViewModel(), KoinComponent {
-    private val detachedSignatureVerifier: DetachedSignatureVerifier by inject()
-    private val http: HttpService by inject()
-    private var pendingExternalInstall: InstallerManager.InstallPlan.External? = null
-    private var externalInstallTimeoutJob: Job? = null
-
-    // Only an install handed to the system installer has to be inferred from the app returning
-    // to the foreground. Shizuku reports its own outcome, an external one has a pending plan
-    private var installHandedOff = false
-
+    private val installerManager: InstallerManager,
+    private val apkInstaller: ApkInstaller
+) : ViewModel() {
     var downloadedSize by mutableLongStateOf(0L)
         private set
     var totalSize by mutableLongStateOf(0L)
@@ -82,6 +60,11 @@ class UpdateViewModel(
     }
     var showInternetCheckDialog by mutableStateOf(false)
     var state by mutableStateOf(State.CAN_DOWNLOAD)
+
+    /** Whether the download is held up by the device being offline. */
+    val waitingForNetwork: StateFlow<Boolean> = networkInfo
+        .offlineWhile(snapshotFlow { state == State.DOWNLOADING })
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     var installError by mutableStateOf("")
 
@@ -122,7 +105,7 @@ class UpdateViewModel(
     // and the older-entries expander to avoid duplicate fetches inside one VM lifetime
     private val managerEntriesCache = mutableMapOf<Boolean, List<ChangelogEntry>>()
 
-    private val location = fs.tempDir.resolve("updater.apk")
+    private val location = managerUpdateRepository.downloadedApk
     private var job = resolveUpdate()
 
     /**
@@ -162,9 +145,7 @@ class UpdateViewModel(
     fun downloadUpdate(ignoreInternetCheck: Boolean = false) = viewModelScope.launch {
         messages.reportingFailure(R.string.failed_to_download_update, "Failed to download update") {
             val release = releaseInfo ?: return@reportingFailure
-            val allowMeteredUpdates = prefs.allowMeteredUpdates.get()
-
-            if (!allowMeteredUpdates && networkInfo.isMetered() && !ignoreInternetCheck) {
+            if (prefs.autoUpdates.get().sparesMobileData && networkInfo.isMetered() && !ignoreInternetCheck) {
                 showInternetCheckDialog = true
                 return@reportingFailure
             }
@@ -176,28 +157,10 @@ class UpdateViewModel(
             state = State.DOWNLOADING
 
             try {
-                withContext(Dispatchers.IO) {
-                    // Routed through AssetDownloader so the manager update survives a blocked
-                    // GitHub the same way patch bundles do
-                    assetDownloader.downloadToFile(
-                        downloadUrl = release.downloadUrl,
-                        saveLocation = location,
-                        onProgress = { bytesRead, contentLength ->
-                            downloadedSize = bytesRead
-                            totalSize = contentLength ?: totalSize
-                        }
-                    )
-
-                    release.signatureDownloadUrl?.let { signatureUrl ->
-                        val detached = http.request<String> {
-                            url(signatureUrl)
-                        }.getOrThrow()
-                        check(detachedSignatureVerifier.verifyFile(location, detached)) {
-                            "Manager update detached-signature verification failed"
-                        }
-                    }
+                managerUpdateRepository.download(release) { bytesRead, contentLength ->
+                    downloadedSize = bytesRead
+                    totalSize = contentLength ?: totalSize
                 }
-                requireApkArchive(location)
                 installUpdate().join()
             } catch (error: Exception) {
                 resetToDownload()
@@ -206,88 +169,33 @@ class UpdateViewModel(
         }
     }
 
-    /**
-     * Rejects a download that transferred cleanly but is not an APK, so the installer is never
-     * handed an error page or an API response that arrived in the file's place. The file is
-     * dropped as well, so nothing is left staged that a later install could pick up.
-     */
-    private suspend fun requireApkArchive(location: File) = withContext(Dispatchers.IO) {
-        if (location.hasZipHeader()) return@withContext
-
-        val size = runCatching { location.length() }.getOrDefault(0L)
-        runCatching { location.delete() }
-        throw IOException("The downloaded update is not an APK (size=$size)")
-    }
-
     fun installUpdate() = viewModelScope.launch {
-        pendingExternalInstall?.let(installerManager::cleanup)
-        pendingExternalInstall = null
-        externalInstallTimeoutJob?.cancel()
-        externalInstallTimeoutJob = null
-        installHandedOff = false
         installError = ""
 
         // The download is staged in a directory that is wiped on every process start, so an
         // install started from a dialog that outlived it has nothing left to hand over
-        if (!hasDownloadedApk()) {
+        if (!managerUpdateRepository.hasDownloadedApk()) {
             resetToDownload()
             messages.show(R.string.update_download_missing)
             return@launch
         }
 
         val plan = installerManager.resolvePlanWithStatus(
-            InstallerManager.InstallTarget.MANAGER_UPDATE,
             location,
-            app.packageName,
-            app.getString(R.string.app_name)
+            app.packageName
         ).plan
 
-        when (plan) {
-            // Replacing the manager kills the process, so a session install never reports back.
-            // Completion is handled by installBroadcastReceiver;
-            // cancellation by resetIfInstallCancelled() in the dialog
-            is InstallerManager.InstallPlan.Internal ->
-                launchSystemInstall { sessionInstaller.launchIntentInstall(location) }
-
-            is InstallerManager.InstallPlan.PlayStore ->
-                launchSystemInstall { sessionInstaller.launchPlayStoreInstall(location) }
-
-            is InstallerManager.InstallPlan.Root,
-            is InstallerManager.InstallPlan.RootPlayStore,
-            is InstallerManager.InstallPlan.ShizukuPlayStore ->
-                failInstall(app.getString(R.string.installer_status_not_supported))
-
-            is InstallerManager.InstallPlan.Shizuku ->
-                awaitInstall { sessionInstaller.installShizuku(location, app.packageName) }
-
-            is InstallerManager.InstallPlan.External -> launchExternalInstaller(plan)
+        (plan as? InstallerManager.InstallPlan.External)?.let {
+            messages.show(R.string.installer_external_launched, it.installerLabel)
         }
-    }
-
-    /** Runs an installer that reports its own outcome, leaving the dialog on a state the user can act on. */
-    private suspend fun awaitInstall(install: suspend () -> InstallResult) {
         state = State.INSTALLING
         try {
-            handleInstallResult(install())
+            handleInstallResult(apkInstaller.install(plan, location, app.packageName))
         } catch (_: InstallCancelledException) {
             state = State.CAN_INSTALL
         } catch (error: Exception) {
             // A screen torn down mid-install cancels the wait, which is no failed install
             if (error is CancellationException) throw error
-            failInstall(error.simpleMessage().orEmpty())
-        }
-    }
-
-    /**
-     * Hands the APK to an installer activity. Launching can still fail on devices where no
-     * activity claims the install intent, which must not take the app down with it.
-     */
-    private fun launchSystemInstall(startInstaller: () -> Unit) {
-        state = State.INSTALLING
-        try {
-            startInstaller()
-            installHandedOff = true
-        } catch (error: Exception) {
             failInstall(error.simpleMessage().orEmpty())
         }
     }
@@ -311,9 +219,6 @@ class UpdateViewModel(
         state = State.CAN_DOWNLOAD
     }
 
-    /** Whether the staged update is still on disk and holds anything worth installing. */
-    private fun hasDownloadedApk() = location.exists() && location.length() > 0
-
     private fun handleInstallResult(result: InstallResult) {
         when (result) {
             InstallResult.Success -> {
@@ -325,98 +230,18 @@ class UpdateViewModel(
                 val hint = app.getString(R.string.installer_hint_conflict)
                 failInstall(hint, userMessage = hint)
             }
-            is InstallResult.Failure -> failInstall(result.message ?: "Unknown error")
-        }
-    }
-
-    private fun launchExternalInstaller(plan: InstallerManager.InstallPlan.External) {
-        pendingExternalInstall = plan
-        installError = ""
-        try {
-            // Add FLAG_ACTIVITY_NEW_TASK since we're starting from Application context
-            plan.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            app.startActivity(plan.intent)
-            messages.show(R.string.installer_external_launched, plan.installerLabel)
-        } catch (error: ActivityNotFoundException) {
-            installerManager.cleanup(plan)
-            pendingExternalInstall = null
-            failInstall(error.simpleMessage().orEmpty())
-            return
-        }
-
-        state = State.INSTALLING
-
-        // Completion is reported by installBroadcastReceiver, which clears the pending plan. A
-        // timeout leaves it pending, so an install the other app finishes late still counts
-        externalInstallTimeoutJob = viewModelScope.launch {
-            if (!awaitHandedOffInstall { pendingExternalInstall != plan }) {
-                val timedOut = app.getString(R.string.installer_external_timeout, plan.installerLabel)
+            is InstallResult.Failure -> failInstall(result.message ?: app.getString(R.string.patcher_unknown_error))
+            is InstallResult.Unconfirmed -> {
+                val timedOut = app.getString(R.string.installer_external_timeout, result.installerLabel)
                 failInstall(timedOut, userMessage = timedOut)
-                externalInstallTimeoutJob = null
             }
         }
-    }
-
-    private fun handleExternalInstallSuccess(packageName: String) {
-        val plan = pendingExternalInstall
-        if (plan != null) {
-            if (plan.expectedPackage != packageName) return
-            pendingExternalInstall = null
-            externalInstallTimeoutJob?.cancel()
-            externalInstallTimeoutJob = null
-            installerManager.cleanup(plan)
-            messages.show(R.string.installer_external_success, plan.installerLabel)
-        } else {
-            // Intent-based fallback - only care about our own package
-            if (packageName != app.packageName) return
-        }
-        installError = ""
-        state = State.SUCCESS
-    }
-
-    private val installBroadcastReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                Intent.ACTION_PACKAGE_ADDED,
-                Intent.ACTION_PACKAGE_REPLACED -> {
-                    val pkg = intent.data?.schemeSpecificPart ?: return
-                    handleExternalInstallSuccess(pkg)
-                }
-            }
-        }
-    }
-
-    init {
-        ContextCompat.registerReceiver(app, installBroadcastReceiver, IntentFilter().apply {
-            addAction(Intent.ACTION_PACKAGE_ADDED)
-            addAction(Intent.ACTION_PACKAGE_REPLACED)
-            addDataScheme("package")
-        }, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onCleared() {
-        app.unregisterReceiver(installBroadcastReceiver)
-
-        pendingExternalInstall?.let(installerManager::cleanup)
-        pendingExternalInstall = null
-        externalInstallTimeoutJob?.cancel()
-        externalInstallTimeoutJob = null
-
         // The staged APK is deliberately left behind: an installer launched from here may still
         // be reading it, and Filesystem clears the directory on the next process start anyway
         job.cancel()
-    }
-
-    /**
-     * Reset state if an external installation timed out or was abandoned.
-     */
-    fun resetIfInstallCancelled() {
-        // If we're in INSTALLING state but the pending installation was canceled,
-        // reset to CAN_INSTALL so user can try again
-        if (state == State.INSTALLING && installHandedOff && pendingExternalInstall == null) {
-            installHandedOff = false
-            if (hasDownloadedApk()) state = State.CAN_INSTALL else resetToDownload()
-        }
     }
 
     /**
@@ -478,7 +303,7 @@ class UpdateViewModel(
                 throw e
             } catch (e: Exception) {
                 // The dialog shows the failure in place of the list, next to its retry
-                Log.e(tag, "Failed to load changelog", e)
+                Log.e(LOG_TAG, "Failed to load changelog", e)
                 changelogError = e
             }
         }
@@ -531,7 +356,7 @@ class UpdateViewModel(
                 throw e
             } catch (e: Exception) {
                 // The list itself shows the failure next to its retry, so no message on top
-                Log.e(tag, "Failed to load older releases", e)
+                Log.e(LOG_TAG, "Failed to load older releases", e)
                 olderEntriesFailed = true
             } finally {
                 isLoadingOlderEntries = false

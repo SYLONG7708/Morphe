@@ -15,3 +15,6 @@ vendor/m2/**/*.module text eol=lf
 
 # Reviewed unified patches are hashed; blank context lines intentionally contain a space.
 config/upstream-resolutions/*.patch text eol=lf whitespace=-blank-at-eol
+
+# Recorded by scripts/record-baseline-profile.py
+app/src/main/baselineProfiles/*.txt text eol=lf linguist-generated

@@ -21,25 +21,27 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.morphe.manager.domain.update.SafeIntegrationProfile
 import app.morphe.manager.R
-import app.morphe.manager.data.room.apps.installed.trackingKey
 import app.morphe.manager.domain.batch.BatchTarget
 import app.morphe.manager.domain.manager.*
-import app.morphe.manager.domain.repository.PatchBundleRepository
 import app.morphe.manager.ui.model.HomeAppItem
+import app.morphe.manager.ui.model.HomeAppStatus
+import app.morphe.manager.ui.model.batchTarget
 import app.morphe.manager.ui.model.navigation.Patcher
 import app.morphe.manager.ui.screen.home.*
 import app.morphe.manager.ui.screen.settings.SettingsPage
 import app.morphe.manager.ui.screen.settings.SettingsNavigation
 import app.morphe.manager.ui.screen.settings.system.InstallerFlowDialogs
 import app.morphe.manager.ui.screen.shared.AppPullToRefreshBox
+import app.morphe.manager.ui.screen.shared.ConfirmDialog
 import app.morphe.manager.ui.screen.shared.Defaults
 import app.morphe.manager.ui.screen.shared.DialogHost
-import app.morphe.manager.ui.screen.shared.InstallQueueRequest
 import app.morphe.manager.ui.screen.shared.MainPage
 import app.morphe.manager.ui.screen.shared.MainPagerScaffold
 import app.morphe.manager.ui.screen.shared.UserMessages
 import app.morphe.manager.ui.screen.shared.rememberInstallQueue
+import app.morphe.manager.ui.screen.shared.rememberFloatingBarsRegion
 import app.morphe.manager.ui.screen.shared.turnTo
+import app.morphe.manager.ui.screen.sources.LocalNetworkSourceAccess
 import app.morphe.manager.ui.screen.sources.SourcesPage
 import app.morphe.manager.ui.screen.sources.rememberSourcesPageState
 import app.morphe.manager.ui.theme.SeasonalEvent
@@ -67,7 +69,6 @@ fun HomeScreen(
     homeViewModel: HomeViewModel = koinViewModel(),
     prefs: PreferencesManager = koinInject(),
     homeAppButtonPrefs: HomeAppButtonPreferences = koinInject(),
-    bundleUpdateProgress: PatchBundleRepository.BundleUpdateProgress?,
     onboardingState: OnboardingState? = null,
     appInfoTriggerPackage: String? = null,
     onAppInfoTriggerHandled: () -> Unit = {},
@@ -76,7 +77,6 @@ fun HomeScreen(
     val context = LocalContext.current
     val messages = koinInject<UserMessages>()
     val scope = rememberCoroutineScope()
-    val sourcesLoadingText = stringResource(R.string.home_sources_are_loading)
     val manualSortHint = stringResource(R.string.home_app_sort_manual_hint)
     val otherAppsText = stringResource(R.string.home_other_apps)
     val settingsLabel = stringResource(R.string.settings)
@@ -140,16 +140,17 @@ fun HomeScreen(
     }
 
     // Collect state flows
-    val availablePatches by homeViewModel.availablePatches.collectAsStateWithLifecycle(0)
     // Atomic home state - null means pipeline is still initializing (shimmer)
     val homeAppState by homeViewModel.apps.homeAppState.collectAsStateWithLifecycle()
     val homeAppItems = homeAppState?.visible ?: emptyList()
     val hiddenAppItems = homeAppState?.hidden ?: emptyList()
+    val leftOutApps by homeViewModel.apps.leftOutApps.collectAsStateWithLifecycle()
     val homeAppCategoryState = homeAppState?.categoryState ?: HomeAppCategoryState(emptyList(), emptyMap())
     val homeAppCategoryViewMode = homeAppState?.categoryViewMode ?: HomeAppCategoryViewMode.ALL_APPS
     val homeAppSourceGroups = homeAppState?.sourceGroups ?: emptyList()
     val bundlePipelineLoading = homeAppState == null
     val batchRun by homeViewModel.batchRun.collectAsStateWithLifecycle()
+    val bundleDownloadWaiting by homeViewModel.bundleDownloadWaiting.collectAsStateWithLifecycle()
     val savedBatchQueue by homeViewModel.savedBatchQueue.collectAsStateWithLifecycle()
     // Read from the preferences rather than the built cards, so the options show a pick at once
     // while the cards are still being sorted by it
@@ -168,31 +169,24 @@ fun HomeScreen(
 
     // Held here for the same reason, the sources' panels docking over their page's lower edge
     val sourcesPageState = rememberSourcesPageState()
+    // Opened on just the sources in trouble, which a long list would otherwise bury
+    val openSourceIssues = {
+        sourcesPageState.showIssues()
+        openPage(MainPage.SOURCES)
+    }
+    // The alert's list lasts the one visit, coming back finds the list as the user left it
+    LaunchedEffect(pagerState.settledPage) {
+        if (pagerState.settledPage != MainPage.SOURCES.ordinal) sourcesPageState.stopShowingIssues()
+    }
 
     // Gesture hint: shown once per bundle addition, in-memory
     val showGestureHint by homeViewModel.apps.showSwipeGestureHint.collectAsStateWithLifecycle()
 
-    // Set up the current patch callback before inspecting one-tap choices.
-    LaunchedEffect(onStartQuickPatch) {
+    // Wait for the version catalog too, so the one-tap flow can select a source on cold start.
+    val oneTapReady by homeViewModel.oneTapReady.collectAsStateWithLifecycle(initialValue = false)
+    LaunchedEffect(homeAppState != null, oneTapReady, onboardingState, onStartQuickPatch) {
         homeViewModel.patchFlow.onStartQuickPatch = onStartQuickPatch
-    }
-
-    // One-tap cold start: wait for the patch metadata, inspect the installed YouTube,
-    // Morphe recommendation, and MicroG, then present both browser-free choices.
-    LaunchedEffect(
-        homeAppState,
-        availablePatches,
-        bundleUpdateProgress,
-        onboardingState,
-        onStartQuickPatch,
-    ) {
-        homeViewModel.patchFlow.onStartQuickPatch = onStartQuickPatch
-        if (
-            homeAppState != null &&
-            availablePatches > 0 &&
-            bundleUpdateProgress == null &&
-            onboardingState == null
-        ) {
+        if (homeAppState != null && oneTapReady && onboardingState == null) {
             homeViewModel.patchFlow.inspectOneTapHubOptions()
         }
     }
@@ -215,52 +209,13 @@ fun HomeScreen(
     )
 
     val startBatchReinstall: (List<HomeAppItem>) -> Unit = { items ->
-        val requests = items.mapNotNull { item ->
-            val installed = item.installedApp ?: return@mapNotNull null
-            val savedFile = item.savedApkFile ?: return@mapNotNull null
-            InstallQueueRequest(
-                file = savedFile,
-                originalPackageName = installed.originalPackageName,
-                installedApp = installed,
-                onPersistApp = { packageName, installType ->
-                    homeViewModel.persistReinstalledApp(installed, packageName, installType)
-                },
-                onInstalled = { packageName ->
-                    homeViewModel.apps.notifyAppStateChanged(packageName)
-                }
-            )
-        }
-        startInstallQueue(requests)
+        startInstallQueue(homeViewModel.reinstallRequests(items))
     }
 
-    // A card that stands for an install queues that install, so cloned copies are each
-    // rebuilt as themselves rather than collapsing into the app they came from
-    fun HomeAppItem.batchTarget() = BatchTarget(
-        packageName = packageName,
-        repatchedPackageName = installedApp?.trackingKey
-    )
+    val repatchableApps by homeViewModel.repatchableApps.collectAsStateWithLifecycle()
 
-    // Only the apps a rebuild actually moves on: one the sources still cover at its installed
-    // version comes back from patching exactly as it went in, however its card is badged.
-    // Those already queued are left to the queue's own alert
-    val repatchableApps = remember(homeAppItems, savedBatchQueue) {
-        val queued = savedBatchQueue?.targets.orEmpty().mapTo(HashSet()) { it.id }
-        homeAppItems.filter { it.showsUpdateBadge && it.batchTarget().id !in queued }
-    }
-
-    val batchInProgressText = stringResource(R.string.batch_patch_in_progress)
     val openBatchQueue: (List<BatchTarget>) -> Unit = { targets ->
-        when {
-            availablePatches <= 0 -> messages.show(sourcesLoadingText)
-            homeViewModel.android11BugActive -> homeViewModel.showAndroid11Dialog = true
-            targets.isEmpty() -> Unit
-            // A live queue keeps its own selection, so open it instead of swapping the apps
-            homeViewModel.batchPatchRunning -> {
-                messages.show(batchInProgressText)
-                onStartBatchPatch(targets)
-            }
-            else -> onStartBatchPatch(targets)
-        }
+        if (homeViewModel.canOpenBatchQueue(targets)) onStartBatchPatch(targets)
     }
     val startBatchPatch: (List<HomeAppItem>) -> Unit = { items ->
         openBatchQueue(items.map { it.batchTarget() })
@@ -274,22 +229,14 @@ fun HomeScreen(
         }
     }
 
-    // Check for manager update
-    val hasManagerUpdate = !homeViewModel.updatedManagerVersion.isNullOrEmpty()
+    val sourceSummary by homeViewModel.sourceList.summary.collectAsStateWithLifecycle()
 
-    val blockedSources by homeViewModel.patchBundleRepository.blockedSources.collectAsStateWithLifecycle(emptyMap())
-    val hasBlockedSources = blockedSources.isNotEmpty()
+    // Sources on a home server are out of reach on Android 17 until the local network is allowed
+    LocalNetworkSourceAccess(sourceSummary.remoteEndpoints, onGranted = homeViewModel.sources::retryLocalNetworkSources)
 
-    val metadataFetchErrors by homeViewModel.patchBundleRepository.metadataFetchErrors.collectAsStateWithLifecycle(emptyMap())
-    val hasMetadataErrors = metadataFetchErrors.isNotEmpty()
-
-    // Sources built for a newer patcher than this manager ships. They cannot be loaded or patched
-    // with until the app is updated, so surface it instead of leaving the source silently broken
-    val hasOutdatedManagerSources by homeViewModel.patchBundleRepository.hasOutdatedManagerSources.collectAsStateWithLifecycle()
-
-    // Reading these took the process down, so they are skipped until the file changes. Nothing
-    // else on this screen would explain why their patches are suddenly gone
-    val hasHeldBackSources by homeViewModel.patchBundleRepository.hasHeldBackSources.collectAsStateWithLifecycle()
+    val pendingSourceUpdates by homeViewModel.patchBundleRepository.pendingUpdates.collectAsStateWithLifecycle()
+    // Kept as a state for the update card to read, so the screen does not recompose with each chunk
+    val bundleUpdateProgress = homeViewModel.bundleUpdateProgress.collectAsStateWithLifecycle()
 
     // Manager update details dialog
     DialogHost(visible = showUpdateDetailsDialog.value) {
@@ -301,9 +248,13 @@ fun HomeScreen(
 
     // Android 11 Dialog
     DialogHost(visible = homeViewModel.showAndroid11Dialog) {
-        Android11Dialog(
-            onDismissRequest = { homeViewModel.showAndroid11Dialog = false },
-            onContinue = { installAppsPermissionLauncher.launch(context.packageName) }
+        ConfirmDialog(
+            title = stringResource(R.string.android_11_bug_dialog_title),
+            message = stringResource(R.string.android_11_bug_dialog_description),
+            primaryText = stringResource(R.string.continue_),
+            onConfirm = { installAppsPermissionLauncher.launch(context.packageName) },
+            onDismiss = { homeViewModel.showAndroid11Dialog = false },
+            isPrimaryDestructive = false
         )
     }
 
@@ -318,16 +269,29 @@ fun HomeScreen(
     InstallerFlowDialogs(installViewModel = installViewModel)
 
     val notifications = HomeNotificationsUi(
-        managerUpdate = AlertState(hasManagerUpdate) { showUpdateDetailsDialog.value = true },
-        outdatedManager = AlertState(hasOutdatedManagerSources) { openPage(MainPage.SOURCES) },
-        heldBackSources = AlertState(hasHeldBackSources) { openPage(MainPage.SOURCES) },
-        blockedSources = AlertState(hasBlockedSources) { openPage(MainPage.SOURCES) },
-        metadataErrors = AlertState(hasMetadataErrors) { openPage(MainPage.SOURCES) },
-        meteredSkipped = AlertState(homeViewModel.updatesSkippedDueToMetered) { openPage(MainPage.SETTINGS) },
+        // By the version found, so a newer release brings a swiped one back
+        managerUpdate = AlertState.about(
+            listOfNotNull(homeViewModel.updatedManagerVersion?.takeIf(String::isNotEmpty))
+        ) { showUpdateDetailsDialog.value = true },
+        // Sources built for a newer patcher than this manager ships. They cannot be loaded or patched
+        // with until the app is updated, so surface it instead of leaving the source silently broken
+        outdatedManager = AlertState.about(sourceSummary.outdatedManager, onShow = openSourceIssues),
+        // Reading these took the process down, so they are skipped until the file changes. Nothing
+        // else on this screen would explain why their patches are suddenly gone
+        heldBackSources = AlertState.about(sourceSummary.heldBack, onShow = openSourceIssues),
+        blockedSources = AlertState.about(sourceSummary.blocked, onShow = openSourceIssues),
+        metadataErrors = AlertState.about(sourceSummary.unreachable, onShow = openSourceIssues),
+        // By the versions waiting, so a newer release brings a swiped one back
+        sourceUpdates = AlertState.about(pendingSourceUpdates.map { (uid, version) -> "$uid:$version" }) {
+            homeViewModel.sources.downloadPendingUpdates()
+        },
+        // By what each app would be rebuilt for, so a newer version or another app brings a
+        // swiped one back
         repatchAvailable = RepatchAlertState(
-            count = repatchableApps.size,
-            visible = showRepatchNotice,
-            onShow = { startBatchPatch(repatchableApps) }
+            alert = AlertState.about(
+                repatchableApps.takeIf { showRepatchNotice }.orEmpty().map { "${it.id}:${it.status}" }
+            ) { startBatchPatch(repatchableApps) },
+            patchesOnly = repatchableApps.all { it.status == HomeAppStatus.NewerPatches }
         ),
         // Reopened on its own apps, so the batch screen keeps the run instead of
         // planning a new one. A queue left by an earlier process is only stored
@@ -342,15 +306,17 @@ fun HomeScreen(
         bundleUpdate = BundleUpdateState(
             visible = homeViewModel.showBundleUpdateSnackbar,
             status = homeViewModel.snackbarStatus,
-            progress = bundleUpdateProgress
+            progress = bundleUpdateProgress::value,
+            waitingForNetwork = bundleDownloadWaiting
         )
     )
-    val alerts = rememberHomeAlerts(notifications)
+    val alerts = rememberHomeAlerts(notifications, prefs.snoozedAlerts)
     // Each page's header, which the alerts hang under on whichever page is on screen
     val pageHeaderHeights = remember { mutableStateMapOf<MainPage, Dp>() }
     // How far down the alerts reach under the header, which the lists keep clear of. Read only
     // where a list is laid out, so the cards easing in and out do not recompose the screen
     val alertsHeight = remember { mutableStateOf(0.dp) }
+    val alertsFocus = rememberFloatingBarsRegion()
 
     MainPagerScaffold(
         pagerState = pagerState,
@@ -375,12 +341,14 @@ fun HomeScreen(
                 val alertsTop by animateDpAsState(targetValue = alertsTopTarget, label = "alertsTop")
                 NotificationsOverlay(
                     alerts = alerts,
-                    // Only an update under way follows to the other pages
-                    showAlerts = pagerState.currentPage == MainPage.APPS.ordinal,
+                    // Only an update under way follows to the other pages. A selection or a reorder
+                    // leaves the whole list to the cards being picked or dragged
+                    showAlerts = pagerState.currentPage == MainPage.APPS.ordinal && !sectionState.isEditing,
                     modifier = Modifier
                         .widthIn(max = Defaults.ContentMaxWidth)
                         .align(Alignment.TopCenter)
-                        .padding(top = alertsTop),
+                        .padding(top = alertsTop)
+                        .then(alertsFocus.modifier),
                     onHeightChange = { alertsHeight.value = it }
                 )
             }
@@ -417,6 +385,7 @@ fun HomeScreen(
                     apps = HomeAppListUi(
                         visible = homeAppItems,
                         hidden = hiddenAppItems,
+                        leftOut = leftOutApps,
                         installedAppsLoading = bundlePipelineLoading || homeViewModel.installedAppsLoading,
                         showGestureHint = showGestureHint,
                         sortMode = homeAppSortMode,
@@ -433,23 +402,17 @@ fun HomeScreen(
                             if (item.packageName == SafeIntegrationProfile.GOOGLE_YOUTUBE_PACKAGE && item.installedApp == null) {
                                 homeViewModel.patchFlow.openOneTapHubDialog()
                             } else {
-                                homeViewModel.handleAppClick(
-                                    packageName = item.packageName,
-                                    availablePatches = availablePatches,
-                                    android11BugActive = homeViewModel.android11BugActive,
-                                    installedApp = item.installedApp
-                                )
-                                item.installedApp?.let {
-                                    homeViewModel.patchFlow.openInstalledAppInfo(it.currentPackageName)
-                                }
+                                homeViewModel.handleAppClick(item)
                             }
                         },
+                        onUpdateApp = { item -> item.installedApp?.let(homeViewModel::repatch) },
                         onHideApp = { packageName -> homeViewModel.apps.hideApp(packageName) },
                         onHideMultiple = { packageNames -> packageNames.forEach { homeViewModel.apps.hideApp(it) } },
                         onUninstallMultiple = { items -> homeViewModel.uninstallApps(items) },
                         onReinstallMultiple = { items -> startBatchReinstall(items) },
                         onPatchMultiple = { items -> startBatchPatch(items) },
                         onUnhideApp = { packageName -> homeViewModel.apps.unhideApp(packageName) },
+                        onBringLeftOutApp = homeViewModel.apps::bringLeftOutApp,
                         onShowPatches = { item -> patchesSheetItem.value = item },
                         onGestureHintShown = {
                             homeViewModel.apps.markSwipeGestureHintShown()
@@ -496,22 +459,18 @@ fun HomeScreen(
                         }
                     ),
                     chromeActions = HomeChromeActions(
-                        onOtherAppsClick = {
-                            if (availablePatches <= 0) {
-                                messages.show(sourcesLoadingText)
-                            } else {
-                                homeViewModel.patchFlow.startOtherAppsFlow(otherAppsText)
-                            }
-                        },
+                        onOtherAppsClick = { homeViewModel.startOtherAppsFlow(otherAppsText) },
                         onOpenSources = { openPage(MainPage.SOURCES) },
                         onRefreshGreeting = onRefresh,
                         onHideMoreAppsCard = { scope.launch { prefs.showMoreAppsCard.update(false) } }
                     ),
                     greetingMessage = greetingMessage,
+                    wordmarkDecoration = seasonalEvent?.wordmarkDecoration,
                     state = sectionState,
                     bottomBarHeight = bottomBarHeight,
                     alerts = alerts,
                     alertsHeight = { alertsHeight.value },
+                    alertsFocus = alertsFocus,
                     onboardingState = onboardingState,
                     onHeaderHeightChange = { pageHeaderHeights[MainPage.APPS] = it }
                 )

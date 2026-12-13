@@ -8,7 +8,6 @@ package app.morphe.manager.domain.apk
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.util.Log
-import app.morphe.manager.data.platform.Filesystem
 import app.morphe.manager.data.room.apps.installed.InstallType
 import app.morphe.manager.data.room.apps.installed.InstalledApp
 import app.morphe.manager.domain.installer.RootInstaller
@@ -47,7 +46,21 @@ data class InstalledApkInfo(
     val splitPaths: List<String> = emptyList(),
     val patchStateUnknown: Boolean = false
 ) {
-    val isSplit: Boolean get() = splitPaths.isNotEmpty()
+    companion object {
+        /** The archive behind the installed [packageInfo], null where it is gone or has no version. */
+        fun of(packageInfo: PackageInfo, pm: PM, patchStateUnknown: Boolean = false): InstalledApkInfo? {
+            val appInfo = packageInfo.applicationInfo ?: return null
+            val sourceDir = appInfo.sourceDir?.takeIf { File(it).exists() } ?: return null
+            val version = packageInfo.versionName?.takeUnless { it.isBlank() } ?: return null
+            return InstalledApkInfo(
+                version = version,
+                versionCode = pm.getVersionCode(packageInfo),
+                apkPath = sourceDir,
+                splitPaths = appInfo.splitSourceDirs?.filter { File(it).exists() }.orEmpty(),
+                patchStateUnknown = patchStateUnknown
+            )
+        }
+    }
 }
 
 /**
@@ -56,7 +69,9 @@ data class InstalledApkInfo(
  *
  * [apk] and [version] are both withheld from a patched install, so neither the patcher nor the UI
  * can take Morphe's own output for the app it was built from. [hasStockInstall] outlives them,
- * because a mount install overlays the app rather than replacing it.
+ * because a mount install overlays the app rather than replacing it. [version] is also withheld
+ * from an app that is disabled or still at the version its system image shipped, which tells
+ * nothing about where the app is now.
  */
 data class InstalledAppSource(
     val hasStockInstall: Boolean = false,
@@ -159,7 +174,6 @@ class LocalApkSources(
     private val installedAppRepository: InstalledAppRepository,
     private val patchBundleRepository: PatchBundleRepository,
     private val appDataResolver: AppDataResolver,
-    private val filesystem: Filesystem,
     private val keystoreManager: KeystoreManager,
     private val rootInstaller: RootInstaller,
     private val pm: PM
@@ -191,7 +205,7 @@ class LocalApkSources(
             )
         }
     } catch (e: Exception) {
-        Log.e(tag, "Failed to load saved APK info", e)
+        Log.e(LOG_TAG, "Failed to load saved APK info", e)
         null
     }
 
@@ -219,24 +233,17 @@ class LocalApkSources(
 
             else -> {
                 val appInfo = pkgInfo.applicationInfo
-                val sourceDir = appInfo?.sourceDir?.takeIf { File(it).exists() }
-                val apk = if (sourceDir == null || version == null) {
-                    null
-                } else {
-                    InstalledApkInfo(
-                        version = version,
-                        versionCode = pm.getVersionCode(pkgInfo),
-                        apkPath = sourceDir,
-                        splitPaths = appInfo.splitSourceDirs?.filter { File(it).exists() }.orEmpty(),
-                        patchStateUnknown = patchState == InstalledPatchState.Unknown
-                    )
-                }
+                val apk = InstalledApkInfo.of(
+                    pkgInfo, pm, patchStateUnknown = patchState == InstalledPatchState.Unknown
+                )
 
-                InstalledAppSource(hasStockInstall = true, apk = apk, version = version)
+                // Only the version is withheld, the archive of such an app still patches
+                val inUse = appInfo?.enabled != false && !isUnmodifiedSystemApp(appInfo?.flags)
+                InstalledAppSource(hasStockInstall = true, apk = apk, version = version.takeIf { inUse })
             }
         }
     } catch (e: Exception) {
-        Log.e(tag, "Failed to load installed app info", e)
+        Log.e(LOG_TAG, "Failed to load installed app info", e)
         InstalledAppSource.None
     }
 
@@ -305,10 +312,10 @@ class LocalApkSources(
     }
 
     /**
-     * Whether the bind mount or NoMount redirect behind a mount install is active, read through
-     * root from the global mount table or NoMount's rules. Morphe's own namespace is not asked,
-     * because root managers can hide module mounts from it while the patched app still runs. Null
-     * when root is unavailable.
+     * Whether the bind mount or redirect behind a mount install is active, read through root from
+     * the global mount table, NoMount's rules or the APK the stock path serves. Morphe's own
+     * namespace is not asked, because root managers can hide module mounts from it while the
+     * patched app still runs. Null when root is unavailable.
      */
     private suspend fun mountState(app: InstalledApp, installedPackageInfo: PackageInfo?): Boolean? {
         if (app.installType != InstallType.MOUNT || installedPackageInfo == null) return null
@@ -319,7 +326,7 @@ class LocalApkSources(
             // A superseded refresh is not a failure to read the table
             throw e
         } catch (e: Exception) {
-            Log.e(tag, "Failed to read the mount table", e)
+            Log.e(LOG_TAG, "Failed to read the mount table", e)
             null
         }
     }
@@ -336,7 +343,7 @@ class LocalApkSources(
         signingHashes: Set<String>,
         mounted: Boolean?
     ): TrackedAppSnapshot {
-        val savedPatched = validatedPatchedApk(app)
+        val savedPatched = installedAppRepository.savedPatchedApk(app)
         val savedPatchedApk: File? = savedPatched?.first
         val savedPatchedInfo: PackageInfo? = savedPatched?.second
 
@@ -429,7 +436,7 @@ class LocalApkSources(
             append(installer).append('|')
             append(fileStamp(installedApk)).append('|')
             append(mounted).append('|')
-            savedPatchedApkCandidates(app).joinTo(this, ";") { fileStamp(it) }
+            installedAppRepository.readablePatchedApkPaths(app).joinTo(this, ";") { fileStamp(it) }
             append('|').append(originalApk?.version).append('|')
             append(originalFile?.absolutePath).append(':').append(fileStamp(originalFile)).append('|')
             bundleSignatures.sorted().joinTo(this, ",")
@@ -449,9 +456,13 @@ class LocalApkSources(
      */
     private fun installerMatchesRecord(installType: InstallType, installer: String?): Boolean =
         when (installType) {
-            InstallType.PLAY_STORE,
             InstallType.ROOT_PLAY_STORE,
             InstallType.SHIZUKU_PLAY_STORE -> installer == PLAY_STORE_INSTALLER_PACKAGE
+
+            // The system installer drops a Play Store attribution asked for without privileges on
+            // current Android, leaving the attribution of a plain system install
+            InstallType.PLAY_STORE -> installer == PLAY_STORE_INSTALLER_PACKAGE ||
+                    installerMatchesRecord(InstallType.DEFAULT, installer)
 
             // A mounted stock app and a user-picked installer can carry any attribution
             InstallType.MOUNT, InstallType.CUSTOM -> true
@@ -478,22 +489,6 @@ class LocalApkSources(
         return installedPackageInfo.firstInstallTime > patchedAt + INSTALL_TIME_TOLERANCE_MS
     }
 
-    /** Current and legacy storage paths a patched build could have been retained at. */
-    private fun savedPatchedApkCandidates(app: InstalledApp): List<File> =
-        listOf(
-            filesystem.getPatchedAppFile(app.currentPackageName, app.version),
-            filesystem.getPatchedAppFile(app.originalPackageName, app.version)
-        ).distinctBy { it.absolutePath }
-
-    /**
-     * Searches both storage paths, but only accepts the artifact the record describes. A renamed
-     * app must never fall back to an APK whose embedded id is the original package. The expected
-     * file name is not on its own proof of what the file contains.
-     */
-    private fun validatedPatchedApk(app: InstalledApp): Pair<File, PackageInfo>? =
-        savedPatchedApkCandidates(app).firstNotNullOfOrNull { file ->
-            pm.readSavedApkInfo(file, app.version, app.currentPackageName)?.let { file to it }
-        }
 
     /** Certificates that identify the stock build: the retained original first, then the bundle. */
     private suspend fun referenceSignatureHashes(packageName: String): Set<String> {

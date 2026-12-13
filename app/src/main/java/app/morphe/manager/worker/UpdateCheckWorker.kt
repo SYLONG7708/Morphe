@@ -8,48 +8,18 @@ package app.morphe.manager.worker
 import android.content.Context
 import android.util.Log
 import androidx.work.*
-import app.morphe.manager.R
 import app.morphe.manager.domain.manager.PreferencesManager
 import app.morphe.manager.domain.update.EcosystemUpdateCoordinator
 import app.morphe.manager.domain.update.UpdateStatus
 import app.morphe.manager.notification.UpdateNotifications
-import app.morphe.manager.util.tag
+import app.morphe.manager.util.LOG_TAG
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
 /**
- * How often the background update check WorkManager job should repeat.
- *
- * Each entry carries [minutes] - the repeat interval passed to
- * [PeriodicWorkRequestBuilder] - and a string resource ID for the
- * human-readable label shown in Settings.
- *
- * WorkManager enforces a minimum of 15 minutes, so [HOURLY] is the
- * shortest practical option that also keeps battery impact negligible.
- */
-enum class UpdateCheckInterval(val minutes: Long, val labelResId: Int) {
-    HOURLY(
-        minutes = 60L,
-        labelResId = R.string.settings_advanced_update_interval_hourly
-    ),
-    DAILY(
-        minutes = 24 * 60L,
-        labelResId = R.string.settings_advanced_update_interval_daily
-    ),
-    WEEKLY(
-        minutes = 7 * 24 * 60L,
-        labelResId = R.string.settings_advanced_update_interval_weekly
-    ),
-    MONTHLY(
-        minutes = 30 * 24 * 60L,
-        labelResId = R.string.settings_advanced_update_interval_monthly
-    )
-}
-
-/**
  * WorkManager worker that periodically checks for updates in the background.
- * The repeat interval is controlled by [UpdateCheckInterval] and stored in
- * [PreferencesManager.updateCheckInterval] (default: [UpdateCheckInterval.DAILY]).
+ * The repeat interval is controlled by [ScheduleInterval] and stored in
+ * [PreferencesManager.updateCheckInterval] (default: [ScheduleInterval.HOURLY]).
  *
  * Checks for:
  * - Morphe Manager app updates
@@ -67,11 +37,11 @@ class UpdateCheckWorker(
         val notificationsEnabled = prefs.backgroundUpdateNotifications.get()
         val automaticDownloadsEnabled = prefs.automaticEcosystemUpdates.get()
         if (!notificationsEnabled && !automaticDownloadsEnabled) {
-            Log.d(tag, "UpdateCheckWorker: update checks and downloads disabled, skipping")
+            Log.d(LOG_TAG, "UpdateCheckWorker: update checks and downloads disabled, skipping")
             return Result.success()
         }
 
-        Log.d(tag, "UpdateCheckWorker: starting background update check")
+        Log.d(LOG_TAG, "UpdateCheckWorker: starting background update check")
 
         return try {
             val snapshot = coordinator.refresh(downloadAssets = automaticDownloadsEnabled)
@@ -89,13 +59,13 @@ class UpdateCheckWorker(
                     notificationManager.showMicroGUpdateNotification(snapshot.microg.availableVersion)
                 }
             }
-            Log.d(tag, "UpdateCheckWorker: background update check completed")
+            Log.d(LOG_TAG, "UpdateCheckWorker: background update check completed")
             if (listOf(snapshot.manager, snapshot.patches, snapshot.microg)
                     .any { it.status == UpdateStatus.ERROR }) Result.retry() else Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(tag, "UpdateCheckWorker: failed to check for updates", e)
+            Log.e(LOG_TAG, "UpdateCheckWorker: failed to check for updates", e)
             // Retry later; avoids spamming logs on persistent failures (e.g. no internet)
             Result.retry()
         }
@@ -128,7 +98,7 @@ class UpdateCheckWorker(
          *
          * Uses [ExistingPeriodicWorkPolicy.UPDATE] so that changing the interval in Settings takes effect immediately.
          */
-        fun schedule(context: Context, interval: UpdateCheckInterval = UpdateCheckInterval.DAILY) {
+        fun schedule(context: Context, interval: ScheduleInterval = ScheduleInterval.HOURLY) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .setRequiresBatteryNotLow(true)
@@ -149,7 +119,7 @@ class UpdateCheckWorker(
                 request
             )
 
-            Log.d("UpdateCheckWorker", "Periodic update check scheduled (every ${interval.minutes}m / ${interval.name})")
+            Log.d(LOG_TAG, "UpdateCheckWorker: periodic update check scheduled (every ${interval.minutes}m / ${interval.name})")
         }
 
         /**

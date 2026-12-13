@@ -18,6 +18,7 @@ import kotlinx.serialization.Serializable
 
 enum class InstallType(val stringResource: Int) {
     DEFAULT(R.string.home_app_info_install_type_system_installer),
+    /** The system installer asked to attribute the install to Google Play. */
     PLAY_STORE(R.string.home_app_info_install_type_play_store),
     ROOT(R.string.home_app_info_install_type_root),
     ROOT_PLAY_STORE(R.string.home_app_info_install_type_root_play_store),
@@ -29,16 +30,14 @@ enum class InstallType(val stringResource: Int) {
 }
 
 /**
- * Simplified payload for storing patch selection configuration.
+ * The patches an install was built with, by source. It is the only record of them, so it names
+ * each source too, for when that source is gone.
  */
 @Serializable
 data class SelectionPayload(
     val bundles: List<BundleSelection>
 ) {
-    /**
-     * [bundleName] and [bundleVersion] are the source as it was when the app was patched. They
-     * outlive its deletion, which cascades the applied patches away along with their attribution.
-     */
+    /** [bundleName] and [bundleVersion] are the source as it was when the app was patched. */
     @Serializable
     data class BundleSelection(
         val bundleUid: Int,

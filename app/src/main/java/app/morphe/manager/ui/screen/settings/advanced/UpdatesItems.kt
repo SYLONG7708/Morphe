@@ -5,27 +5,31 @@
 
 package app.morphe.manager.ui.screen.settings.advanced
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.morphe.manager.domain.update.ComponentUpdateState
 import app.morphe.manager.domain.update.EcosystemUpdateCoordinator
 import app.morphe.manager.domain.update.EcosystemUpdateState
 import app.morphe.manager.domain.update.InstallableUpdate
 import app.morphe.manager.domain.update.UpdateStatus
+import app.morphe.manager.notification.UpdateNotificationDelivery
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import app.morphe.manager.R
+import app.morphe.manager.domain.manager.AutoUpdates
 import app.morphe.manager.ui.screen.shared.*
 import app.morphe.manager.ui.viewmodel.SettingsViewModel
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.*
 
 /**
- * Rows of a settings group for updates of the manager and its sources: pre-releases, metered
- * connections and, in expert mode, the GitHub token the update checks are made with.
+ * Rows of a settings group for updates of the manager and its sources: pre-releases, how far
+ * they update on their own and, in expert mode, the GitHub token the update checks are made with.
  */
 @Composable
 fun UpdatesItems(
@@ -34,24 +38,19 @@ fun UpdatesItems(
     onYouTubeUpdate: () -> Unit,
 ) {
     val prefs = settingsViewModel.prefs
+    val updateDelivery: UpdateNotificationDelivery = koinInject()
     val coordinator: EcosystemUpdateCoordinator = koinInject()
     val ecosystemState by coordinator.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val automaticEcosystemUpdates by prefs.automaticEcosystemUpdates.getAsState()
-    val backgroundUpdateNotifications by prefs.backgroundUpdateNotifications.getAsState()
-    val allowMeteredUpdates by prefs.allowMeteredUpdates.getAsState()
     val useManagerPrereleases by prefs.useManagerPrereleases.getAsState()
-    val usePatchesPrereleases by prefs.bundlePrereleasesEnabled.getAsState()
+    val autoUpdates by prefs.autoUpdates.getAsState()
+    val showAutoUpdates = remember { mutableStateOf(false) }
     val useExpertMode by prefs.useExpertMode.getAsState()
     val showPrereleaseWarning = remember { mutableStateOf(false) }
 
     fun applyManagerPrereleases() {
-        settingsViewModel.toggleManagerPrereleases(
-            currentValue = useManagerPrereleases,
-            backgroundNotificationsEnabled = backgroundUpdateNotifications,
-            patchesPrereleaseIds = usePatchesPrereleases,
-            onCheckUpdate = onManagerPrereleasesToggle
-        )
+        settingsViewModel.toggleManagerPrereleases(onCheckUpdate = onManagerPrereleasesToggle)
     }
 
     DialogHost(visible = showPrereleaseWarning.value) {
@@ -97,6 +96,7 @@ fun UpdatesItems(
                 scope.launch {
                     val enabled = !automaticEcosystemUpdates
                     prefs.automaticEcosystemUpdates.update(enabled)
+                    updateDelivery.sync()
                     if (enabled) {
                         runCatching { coordinator.refresh(downloadAssets = true) }
                     }
@@ -160,17 +160,55 @@ fun UpdatesItems(
         subtitle = stringResource(R.string.settings_advanced_updates_manager_prereleases_description)
     )
 
-    // Allow updates on metered connections
-    SettingsSwitchItem(
-        checked = allowMeteredUpdates,
-        onToggle = { settingsViewModel.toggleAllowMeteredUpdates(allowMeteredUpdates) },
-        icon = MaterialSymbols.Rounded.Signal_cellular_alt,
-        title = stringResource(R.string.settings_advanced_updates_allow_metered),
-        subtitle = stringResource(R.string.settings_advanced_updates_allow_metered_description)
+    DialogHost(visible = showAutoUpdates.value) {
+        AutoUpdatesDialog(
+            selected = autoUpdates,
+            onSelect = settingsViewModel::setAutoUpdates,
+            onDismiss = { showAutoUpdates.value = false }
+        )
+    }
+
+    SettingsItem(
+        onClick = { showAutoUpdates.value = true },
+        icon = MaterialSymbols.Rounded.Sync,
+        title = stringResource(R.string.settings_auto_updates),
+        subtitle = stringResource(autoUpdates.titleRes)
     )
 
     if (useExpertMode) {
-        GitHubPatSettingsItem(settingsViewModel)
+        AccessTokensSettingsItem(settingsViewModel)
+    }
+}
+
+/** Picks how far the manager and its sources update on their own, see [AutoUpdates]. */
+@Composable
+private fun DialogHostScope.AutoUpdatesDialog(
+    selected: AutoUpdates,
+    onSelect: (AutoUpdates) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.settings_auto_updates),
+        description = stringResource(R.string.settings_auto_updates_description),
+        footer = {
+            AppDialogOutlinedButton(
+                text = stringResource(android.R.string.cancel),
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    ) {
+        ModeChoice(
+            modes = AutoUpdates.entries,
+            selected = selected,
+            onSelect = { mode ->
+                onSelect(mode)
+                onDismiss()
+            },
+            titleRes = AutoUpdates::titleRes,
+            descriptionRes = AutoUpdates::descriptionRes
+        )
     }
 }
 

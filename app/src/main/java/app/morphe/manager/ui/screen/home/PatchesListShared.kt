@@ -30,33 +30,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import app.morphe.manager.R
 import app.morphe.manager.domain.manager.PreferencesManager
+import org.koin.compose.koinInject
 import app.morphe.manager.patcher.patch.PatchInfo
 import app.morphe.manager.ui.screen.shared.*
 import app.morphe.manager.util.toHsv
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.*
-import org.koin.compose.koinInject
 
-/**
- * Matches patches against [query] by name, description and, while translation is on, translated
- * description. The descriptions of [patches] translate in the background, so the search finds them
- * without waiting for a scroll.
- */
+/** Matches patches against [query] by name and description, see [rememberTranslatedMatcher]. */
 @Composable
-internal fun rememberPatchMatcher(query: String, patches: List<PatchInfo>): (PatchInfo) -> Boolean {
-    val translation: ContentTranslation = koinInject()
-    val descriptions = remember(patches) { patches.mapNotNull { it.description }.distinct() }
-    PrefetchTranslations(descriptions)
-
-    // Read only while searching, so translations landing in the background leave the list alone
-    val revision = if (query.isBlank()) 0 else translation.revision
-    return remember(query, translation.isEnabled, revision) {
-        { patch ->
-            patch.matchesQuery(query) ||
-                    patch.description?.let(translation::cached)?.contains(query, ignoreCase = true) == true
-        }
-    }
-}
+internal fun rememberPatchMatcher(query: String, patches: List<PatchInfo>): (PatchInfo) -> Boolean =
+    rememberTranslatedMatcher(query, patches, PatchInfo::description, PatchInfo::matchesQuery)
 
 /**
  * One collapsible block of a patch list.
@@ -215,69 +199,73 @@ internal fun PatchGroupHeader(
     val lastSelectedCount = remember { mutableIntStateOf(selectedCount) }
     if (selectedCount > 0) lastSelectedCount.intValue = selectedCount
     val shownSelectedCount = lastSelectedCount.intValue
+    val fill = appAccentCardFill(accentColor)
 
-    HomeGlassCategoryRow(
-        title = title,
-        count = pluralStringResource(R.plurals.patch_count, count, count.toString()),
-        onClick = onToggle,
-        leading = leading ?: {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        trailing = {
-            // One slot for both, so the chevron holds its place as the badge comes and goes
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AnimatedVisibility(
-                    visible = selectedCount > 0,
-                    enter = Animations.expandHorizFadeIn,
-                    exit = Animations.shrinkHorizFadeOut
-                ) {
-                    val selectedLabel = pluralStringResource(
-                        R.plurals.expert_mode_selected_count,
-                        shownSelectedCount,
-                        shownSelectedCount.toString()
-                    )
-                    StatusBadge(
-                        text = shownSelectedCount.toString(),
-                        icon = MaterialSymbols.Rounded.Check,
-                        tone = SemanticTone.Primary,
-                        // The bare number is meaningless read out, and the row merges its children
-                        modifier = Modifier
-                            .padding(end = Defaults.SpaceSmall)
-                            .clearAndSetSemantics { contentDescription = selectedLabel }
-                    )
-                }
-                AnimatedVisibility(
-                    visible = onToggle != null,
-                    enter = Animations.expandHorizFadeIn,
-                    exit = Animations.shrinkHorizFadeOut
-                ) {
-                    ExpandChevron(
-                        expanded = isExpanded,
-                        modifier = Modifier.size(24.dp),
-                        announced = true
-                    )
-                }
-            }
-        },
-        shape = shape,
-        color = appAccentCardFill(accentColor),
-        borderColor = accentColor?.let { appAccentBorder(it) },
-        below = badges?.let { content ->
-            {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(Defaults.SpaceSmall),
-                    verticalArrangement = Arrangement.spacedBy(Defaults.SpaceSmall),
-                    content = content
+    // Handed to the badges in the row, so they wear the block's color, or none, as its fill does
+    ProvideCardAccent(accentColor, fill ?: GlassButtonDefaults.containerColor()) {
+        HomeGlassCategoryRow(
+            title = title,
+            count = pluralStringResource(R.plurals.patch_count, count, count.toString()),
+            onClick = onToggle,
+            leading = leading ?: {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-        },
-        modifier = modifier
-    )
+            },
+            trailing = {
+                // One slot for both, so the chevron holds its place as the badge comes and goes
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedVisibility(
+                        visible = selectedCount > 0,
+                        enter = Animations.expandHorizFadeIn,
+                        exit = Animations.shrinkHorizFadeOut
+                    ) {
+                        val selectedLabel = pluralStringResource(
+                            R.plurals.expert_mode_selected_count,
+                            shownSelectedCount,
+                            shownSelectedCount.toString()
+                        )
+                        StatusBadge(
+                            text = shownSelectedCount.toString(),
+                            icon = MaterialSymbols.Rounded.Check,
+                            tone = SemanticTone.Primary,
+                            // The bare number is meaningless read out, and the row merges its children
+                            modifier = Modifier
+                                .padding(end = Defaults.SpaceSmall)
+                                .clearAndSetSemantics { contentDescription = selectedLabel }
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = onToggle != null,
+                        enter = Animations.expandHorizFadeIn,
+                        exit = Animations.shrinkHorizFadeOut
+                    ) {
+                        ExpandChevron(
+                            expanded = isExpanded,
+                            modifier = Modifier.size(24.dp),
+                            announced = true
+                        )
+                    }
+                }
+            },
+            shape = shape,
+            color = fill,
+            borderColor = accentColor?.let { appAccentBorder(it) },
+            below = badges?.let { content ->
+                {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Defaults.SpaceSmall),
+                        verticalArrangement = Arrangement.spacedBy(Defaults.SpaceSmall),
+                        content = content
+                    )
+                }
+            },
+            modifier = modifier
+        )
+    }
 }
 
 /**
@@ -304,6 +292,7 @@ private sealed interface PatchBlockRow<out T> {
  *
  * There is nothing worth folding away when the list is a single block, and a filter already
  * narrows it far enough that a fold would only hide results, so both keep every block open.
+ * [foldable] says otherwise for a lone block that stands beside the list rather than being it.
  *
  * [row] draws one patch in the [ListSegment] it is handed and stays with the caller, since the
  * lists differ in what a row carries and in what it can be toggled into.
@@ -320,9 +309,10 @@ internal fun <T> LazyListScope.patchGroupRows(
     onToggle: (PatchGroup<T>) -> Unit,
     accentColor: Color? = null,
     head: PatchBlockHead? = null,
+    foldable: Boolean = groups.size > 1,
     row: @Composable LazyItemScope.(T, ListSegment) -> Unit
 ) {
-    val alwaysOpen = isFiltering || groups.size == 1
+    val alwaysOpen = isFiltering || !foldable
     val groupRows = { group: PatchGroup<T> ->
         val expanded = group.title == null || alwaysOpen || folds.isExpanded(sectionKey, group)
         buildList {

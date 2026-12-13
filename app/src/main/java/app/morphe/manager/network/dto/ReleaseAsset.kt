@@ -10,6 +10,8 @@
 
 package app.morphe.manager.network.dto
 
+import app.morphe.manager.domain.update.UpdateArtifact
+import app.morphe.manager.network.api.parseTimestamp
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -18,7 +20,6 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import java.time.LocalDateTime
-import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
 @Serializable
@@ -38,20 +39,20 @@ data class ReleaseAsset (
     val pageUrl: String? = null,
     val description: String,
     val version: String,
+    // Only set from a verified manifest, never from remote asset JSON.
+    @kotlinx.serialization.Transient val managerArtifact: UpdateArtifact? = null,
 ) {
     val createdAtMillis: Long get() = createdAt.toInstant(ZoneOffset.UTC).toEpochMilli()
 }
 
-/** The ISO-8601 date and time without an offset that manifests give a release time in. */
+/**
+ * The ISO-8601 date and time that manifests give a release time in. Handwritten manifests often add
+ * an offset such as `Z`, so one is accepted and converted to UTC.
+ */
 private object LocalDateTimeSerializer : KSerializer<LocalDateTime> {
     override val descriptor = PrimitiveSerialDescriptor("java.time.LocalDateTime", PrimitiveKind.STRING)
 
     override fun serialize(encoder: Encoder, value: LocalDateTime) = encoder.encodeString(value.toString())
 
-    override fun deserialize(decoder: Decoder): LocalDateTime {
-        val timestamp = decoder.decodeString()
-        return runCatching {
-            OffsetDateTime.parse(timestamp).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime()
-        }.getOrElse { LocalDateTime.parse(timestamp) }
-    }
+    override fun deserialize(decoder: Decoder): LocalDateTime = parseTimestamp(decoder.decodeString())
 }

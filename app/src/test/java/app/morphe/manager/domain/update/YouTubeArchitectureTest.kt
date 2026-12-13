@@ -96,7 +96,7 @@ class YouTubeArchitectureTest {
         assertEquals(listOf(1, 0), entries.map { it.bundleUid })
         assertEquals(1, entries.recommendedEntry()?.bundleUid)
         assertEquals("21.06.123", entries.recommendedEntry()?.target?.version)
-        assertEquals("21.07.247", entries.supportedFor(setOf(0))?.version)
+        assertEquals("21.07.247", entries.supportedFor(build = null, patchedFrom = setOf(0))?.version)
         assertTrue(extractAppTargets(bundles, names, sourceOrder = emptyMap()).isEmpty())
     }
 

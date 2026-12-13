@@ -75,9 +75,13 @@ object AvatarCache {
         accents.remove(url)
     }
 
-    /** Keeps avatars in [dir] as well, across restarts. */
+    /**
+     * Keeps avatars in [dir] as well, across restarts, and clears out the ones nothing has shown
+     * for a while: a source since removed, or someone who has left a list of people.
+     */
     fun useDiskCache(dir: File) {
         diskDir = dir
+        avatarScope.launch { dir.deleteFilesUnusedFor(AVATAR_UNUSED_MILLIS) }
     }
 
     /** Where the avatar at [url] is kept on disk, or null while no directory is set. */
@@ -97,6 +101,9 @@ private var launcherAccent: AvatarCache.Accent? = null
 
 /** Connect and read timeout of an avatar download. */
 private const val AVATAR_TIMEOUT_MILLIS = 5000
+
+/** How long an avatar nothing has shown stays on disk, long enough to outlast a break from the app. */
+private const val AVATAR_UNUSED_MILLIS = 30L * 24 * 60 * 60 * 1000
 
 /**
  * How an avatar is kept on disk. Lossy WebP keeps a photo a fraction of its lossless size with
@@ -150,6 +157,9 @@ private fun loadUncachedAvatar(url: String): Bitmap? {
     val file = AvatarCache.diskFile(url)
     val kept = file?.takeIf { it.isFile }?.let { runCatching { it.readBytes() }.getOrNull() }
     if (kept != null) {
+        // Dated by its last use rather than its download, which is what decides when it goes,
+        // see AvatarCache.useDiskCache. A check that finds the network away would leave it undated
+        file.setLastModified(System.currentTimeMillis())
         // Shown as kept, and checked once a run in case the author has changed it since
         revalidateAvatar(url, file)
         // Kept empty for an address that held no picture, so its fallback shows right away
@@ -345,6 +355,23 @@ fun rememberSourceAccent(isDefault: Boolean, avatarUrl: String?, fallbackAvatarU
 }
 
 /**
+ * The avatar at [url], or at [fallbackUrl] where that one fails to load. Null until one has
+ * loaded, while one already cached is there from the first frame.
+ */
+@Composable
+fun rememberAvatarBitmap(url: String?, fallbackUrl: String? = null): Bitmap? {
+    val cached = remember(url) { url?.let { AvatarCache[it] } }
+    var bitmap by remember(url, fallbackUrl) { mutableStateOf(cached ?: fallbackUrl?.let { AvatarCache[it] }) }
+    LaunchedEffect(url, fallbackUrl) {
+        // A cached fallback only stands in while the avatar it backs up is tried
+        if (cached == null) {
+            bitmap = loadAvatar(url, fallbackUrl)?.let { AvatarCache[it] } ?: bitmap
+        }
+    }
+    return bitmap
+}
+
+/**
  * Displays a remote avatar image loaded from [url].
  * If [url] fails to load, falls back to [fallbackUrl].
  * Renders nothing until a bitmap is available, then fades in over whatever stood in for it. One
@@ -356,15 +383,10 @@ fun RemoteAvatar(
     url: String,
     fallbackUrl: String? = null
 ) {
-    val cached = remember(url) { AvatarCache[url] }
-    var bitmap by remember(url) { mutableStateOf(cached ?: fallbackUrl?.let { AvatarCache[it] }) }
+    val bitmap = rememberAvatarBitmap(url, fallbackUrl)
     val alpha = remember(url) { Animatable(if (bitmap != null) 1f else 0f) }
 
-    LaunchedEffect(url, fallbackUrl) {
-        // A cached fallback only stands in while the avatar it backs up is tried
-        if (cached == null) {
-            bitmap = loadAvatar(url, fallbackUrl)?.let { AvatarCache[it] } ?: bitmap
-        }
+    LaunchedEffect(url, bitmap != null) {
         if (bitmap != null) alpha.animateTo(1f, tween(Defaults.ANIMATION_DURATION))
     }
 

@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.morphe.manager.R
+import app.morphe.manager.domain.manager.AppIcon
 import app.morphe.manager.ui.screen.settings.appearance.*
 import app.morphe.manager.ui.screen.shared.*
 import app.morphe.manager.ui.theme.SeasonalEvent
@@ -53,6 +54,7 @@ fun AppearanceSettings(themeViewModel: ThemeSettingsViewModel = koinViewModel())
     val showRepatchNotice by themeViewModel.prefs.showRepatchNotice.getAsState()
     val groupPatchesByCategory by themeViewModel.prefs.groupPatchesByCategory.getAsState()
     val showMoreAppsCard by themeViewModel.prefs.showMoreAppsCard.getAsState()
+    val showGamesButton by themeViewModel.prefs.showGamesButton.getAsState()
     val colorAccents by themeViewModel.prefs.colorAccents.getAsState()
     val outlines by themeViewModel.prefs.outlines.getAsState()
     val blur by themeViewModel.prefs.blur.getAsState()
@@ -95,7 +97,9 @@ fun AppearanceSettings(themeViewModel: ThemeSettingsViewModel = koinViewModel())
                     themeViewModel.setUiScale(scale).join()
                     (context as? Activity)?.recreate()
                 }
-            }
+            },
+            appIcon = themeViewModel.appIcon,
+            onAppIconApply = themeViewModel::applyAppIcon
         )
 
         ThemeSection(
@@ -142,13 +146,15 @@ fun AppearanceSettings(themeViewModel: ThemeSettingsViewModel = koinViewModel())
             }
         }
 
-        HomeScreenSection(
+        ScreensSection(
             showGreetingPhrases = showGreetingPhrases,
             showRepatchNotice = showRepatchNotice,
             onGreetingPhrasesToggle = { themeViewModel.toggleShowGreetingPhrases(showGreetingPhrases) },
             onRepatchNoticeToggle = { themeViewModel.toggleShowRepatchNotice(showRepatchNotice) },
             showMoreAppsCard = showMoreAppsCard,
-            onMoreAppsCardToggle = { themeViewModel.toggleShowMoreAppsCard(showMoreAppsCard) }
+            onMoreAppsCardToggle = { themeViewModel.toggleShowMoreAppsCard(showMoreAppsCard) },
+            showGamesButton = showGamesButton,
+            onGamesButtonToggle = { themeViewModel.toggleShowGamesButton(showGamesButton) }
         )
     }
 
@@ -191,7 +197,9 @@ private fun DisplaySection(
     appLanguage: String,
     uiScale: Float,
     onLanguageClick: () -> Unit,
-    onUiScaleApply: (Float) -> Unit
+    onUiScaleApply: (Float) -> Unit,
+    appIcon: AppIcon,
+    onAppIconApply: (AppIcon) -> Unit
 ) {
     val context = LocalContext.current
     val currentLanguage = remember(appLanguage, context) {
@@ -222,7 +230,7 @@ private fun DisplaySection(
             )
             UiScaleSetting(currentScale = uiScale, onApply = onUiScaleApply)
             // How the manager shows on the launcher, as the language and scale say how it reads
-            AppIconSettingsItem()
+            AppIconSettingsItem(currentIcon = appIcon, onApply = onAppIconApply)
         }
     }
 }
@@ -363,19 +371,21 @@ private fun EffectsSection(
 }
 
 /**
- * What the home screen shows besides the apps.
+ * What the home screen shows besides the apps, and the patcher screens besides the run.
  */
 @Composable
-private fun HomeScreenSection(
+private fun ScreensSection(
     showGreetingPhrases: Boolean,
     showRepatchNotice: Boolean,
     onGreetingPhrasesToggle: () -> Unit,
     onRepatchNoticeToggle: () -> Unit,
     showMoreAppsCard: Boolean,
-    onMoreAppsCardToggle: () -> Unit
+    onMoreAppsCardToggle: () -> Unit,
+    showGamesButton: Boolean,
+    onGamesButtonToggle: () -> Unit
 ) {
     SettingsSection(
-        title = stringResource(R.string.settings_appearance_home_screen),
+        title = stringResource(R.string.settings_appearance_screens),
         icon = MaterialSymbols.Rounded.Dashboard
     ) {
         SettingsGroup {
@@ -399,6 +409,13 @@ private fun HomeScreenSection(
                 icon = MaterialSymbols.Rounded.Apps,
                 checked = showMoreAppsCard,
                 onToggle = onMoreAppsCardToggle
+            )
+            SettingsSwitchItem(
+                title = stringResource(R.string.settings_appearance_games_button),
+                subtitle = stringResource(R.string.settings_appearance_games_button_description),
+                icon = MaterialSymbols.Rounded.Sports_esports,
+                checked = showGamesButton,
+                onToggle = onGamesButtonToggle
             )
         }
     }

@@ -12,34 +12,20 @@ package app.morphe.manager.patcher.patch
 
 import android.os.Build
 import android.os.Parcelable
+import app.morphe.manager.BuildConfig
+import app.morphe.patcher.patch.compareVersions
 import app.morphe.patcher.patch.Patch
+import app.morphe.patcher.patch.PatchBundleManifest
 import app.morphe.patcher.patch.loadPatchesFromDex
 import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import java.io.File
-import java.io.IOException
 import java.util.jar.JarFile
 import java.util.zip.ZipFile
 
 @Parcelize
 data class PatchBundle(val patchesJar: String) : Parcelable {
-    /**
-     * The [java.util.jar.Manifest] of [patchesJar].
-     */
-    @IgnoredOnParcel
-    private val manifest by lazy {
-        try {
-            JarFile(patchesJar).use { it.manifest }
-        } catch (_: IOException) {
-            null
-        }
-    }
-
-    /**
-     * Android 10's JarFile parser may omit non-standard main attributes such as the Morphe
-     * bundle's "Version" field even though META-INF/MANIFEST.MF is valid and readable. Keep a
-     * small, continuation-aware parser as a compatibility fallback for UIS7870 devices.
-    */
+    /** On older Android releases JarFile can omit custom attributes. Unfold them from the raw entry. */
     @IgnoredOnParcel
     private val rawManifestAttributes: Map<String, String> by lazy {
         runCatching {
@@ -63,7 +49,7 @@ data class PatchBundle(val patchesJar: String) : Parcelable {
                             null
                         } else {
                             line.substring(0, separator).trim().lowercase() to
-                                line.substring(separator + 1).trim()
+                                line.substring(separator + 1).trim().ifBlank { return@mapNotNull null }
                         }
                     }.toMap()
                 }
@@ -72,38 +58,27 @@ data class PatchBundle(val patchesJar: String) : Parcelable {
     }
 
     @IgnoredOnParcel
-    val manifestAttributes by lazy {
-        if (manifest != null || rawManifestAttributes.isNotEmpty())
-            ManifestAttributes(
-                name = readManifestAttribute("Name"),
-                version = readManifestAttribute("Version"),
-                description = readManifestAttribute("Description"),
-                source = readManifestAttribute("Source"),
-                author = readManifestAttribute("Author"),
-                contact = readManifestAttribute("Contact"),
-                website = readManifestAttribute("Website"),
-                license = readManifestAttribute("License"),
-                patcherVersion = readManifestAttribute("Patcher-Version"),
-            ) else
-            null
+    val manifest by lazy {
+        val parsed = PatchBundleManifest.of(File(patchesJar))
+        if (parsed == null && rawManifestAttributes.isEmpty()) return@lazy null
+        val required = parsed?.patcherVersion ?: rawManifestAttributes["patcher-version"]
+        ManifestAttributes(
+            name = parsed?.name ?: rawManifestAttributes["name"],
+            version = parsed?.version ?: rawManifestAttributes["version"],
+            patcherVersion = required,
+            needsUpgrade = parsed?.requiresNewerPatcher() == true ||
+                (required != null && compareVersions(required, BuildConfig.PATCHER_VERSION) > 0)
+        )
     }
-
-    private fun readManifestAttribute(name: String) = manifest?.mainAttributes?.getValue(name)
-        ?.takeIf { it.isNotBlank() }
-        ?: rawManifestAttributes[name.lowercase()]
-        ?.takeIf { it.isNotBlank() } // If empty, set it to null instead.
 
     data class ManifestAttributes(
         val name: String?,
         val version: String?,
-        val description: String?,
-        val source: String?,
-        val author: String?,
-        val contact: String?,
-        val website: String?,
-        val license: String?,
-        val patcherVersion: String?
-    )
+        val patcherVersion: String?,
+        private val needsUpgrade: Boolean
+    ) {
+        fun requiresNewerPatcher() = needsUpgrade
+    }
 
     object Loader {
         /** Every patch [bundle] declares, read from its dex into this process. */

@@ -11,7 +11,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -25,9 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.morphe.manager.BuildConfig
 import app.morphe.manager.R
 import app.morphe.manager.ui.screen.shared.*
@@ -40,21 +37,13 @@ import app.morphe.manager.util.rememberSourceAccent
 import app.morphe.manager.util.withVersionPrefix
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.*
-import kotlinx.coroutines.delay
 import org.koin.androidx.compose.koinViewModel
 import java.text.NumberFormat
-import kotlin.time.Duration.Companion.milliseconds
 
 private val ProgressRingSize = 220.dp
 private val ProgressRingWavelength = 30.dp
 private val SuccessIconContainerSize = 80.dp
 private val SuccessIconSize = 40.dp
-
-/**
- * How long the app must hold the foreground before an install left in
- * [UpdateViewModel.State.INSTALLING] counts as abandoned rather than merely still opening.
- */
-private val AbandonedInstallGrace = 1500.milliseconds
 
 /**
  * The distinct bodies the update dialog can show. States that share a body map to the same
@@ -118,16 +107,6 @@ fun DialogHostScope.ManagerChangelogDialog(
         onLoad = updateViewModel::loadOlderManagerEntries
     )
 
-    // An installer activity reports nothing when it is dismissed, so an abandoned install shows
-    // up only as the app holding the foreground while the state is still INSTALLING
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner, updateViewModel) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            delay(AbandonedInstallGrace)
-            updateViewModel.resetIfInstallCancelled()
-        }
-    }
-
     LaunchedEffect(Unit) {
         updateViewModel.loadChangelog()
     }
@@ -138,6 +117,8 @@ fun DialogHostScope.ManagerChangelogDialog(
 
     ListDialog(
         onDismissRequest = onDismiss,
+        // Worn by the whole dialog, as a source's changelog wears the source's color
+        accentColor = morpheAccent,
         // The timeline gives up its leading edge to the rail, so the list takes the wider layout.
         // The header holds the top, and progress and results sit centered in the room below it
         header = {
@@ -158,8 +139,7 @@ fun DialogHostScope.ManagerChangelogDialog(
                 subtitle = listOf(
                     stringResource(R.string.app_name),
                     (updateViewModel.releaseInfo?.version ?: BuildConfig.VERSION_NAME).withVersionPrefix().isolateLtr()
-                ).joinToString(" · "),
-                accentColor = morpheAccent
+                ).joinToString(" · ")
             )
         },
         footer = {
@@ -232,11 +212,12 @@ fun DialogHostScope.ManagerChangelogDialog(
                 }
 
                 UpdateDialogContent.Downloading -> CenteredStatus {
+                    val waitingForNetwork by updateViewModel.waitingForNetwork.collectAsStateWithLifecycle()
                     DownloadProgress(
                         downloadedSize = updateViewModel.downloadedSize,
                         totalSize = updateViewModel.totalSize,
                         progress = updateViewModel.downloadProgress,
-                        accentColor = morpheAccent
+                        waitingForNetwork = waitingForNetwork
                     )
                 }
 
@@ -244,8 +225,15 @@ fun DialogHostScope.ManagerChangelogDialog(
                     PulsingLogoWithCaption(caption = stringResource(R.string.installing_manager_update_hint))
                 }
 
+                // The title already says the install failed, so this gives only the installer's details
                 UpdateDialogContent.Failed -> CenteredStatus {
-                    InstallFailureContent(updateViewModel.installError)
+                    if (updateViewModel.installError.isNotEmpty()) {
+                        Notice(
+                            icon = MaterialSymbols.Rounded.Error,
+                            text = updateViewModel.installError,
+                            tone = SemanticTone.Error
+                        )
+                    }
                 }
 
                 UpdateDialogContent.Success -> CenteredStatus {
@@ -257,8 +245,11 @@ fun DialogHostScope.ManagerChangelogDialog(
 
     // Internet check dialog
     DialogHost(visible = updateViewModel.showInternetCheckDialog) {
-        MeteredDownloadDialog(
+        ConfirmDialog(
             title = stringResource(R.string.download_update_confirmation),
+            message = stringResource(R.string.download_confirmation_metered),
+            primaryText = stringResource(R.string.download),
+            isPrimaryDestructive = false,
             onConfirm = {
                 updateViewModel.showInternetCheckDialog = false
                 updateViewModel.downloadUpdate(ignoreInternetCheck = true)
@@ -407,13 +398,14 @@ private fun DownloadProgress(
     downloadedSize: Long,
     totalSize: Long,
     progress: Float,
-    accentColor: Color?
+    waitingForNetwork: Boolean
 ) {
     val hasKnownSize = totalSize > 0L
     val isStreaming = !hasKnownSize && downloadedSize > 0L
+    // A spring keeps pace with every chunk, where a tween restarts slow and falls behind
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
-        animationSpec = tween(Defaults.ANIMATION_DURATION),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.001f),
         label = "downloadProgress"
     )
 
@@ -433,7 +425,6 @@ private fun DownloadProgress(
         WavyProgressRing(
             progress = if (isStreaming) null else ({ animatedProgress }),
             wavelength = ProgressRingWavelength,
-            accentColor = accentColor,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -447,10 +438,13 @@ private fun DownloadProgress(
                     color = dialogTextColor()
                 )
             }
-            // Nothing to size up before the first callback, so the percentage stands alone
-            if (hasKnownSize || isStreaming) {
+            // Nothing to size up before the first callback, so the percentage stands alone. A
+            // download held up by the device being offline says so instead of a stalled size
+            if (waitingForNetwork || hasKnownSize || isStreaming) {
                 Text(
-                    text = if (hasKnownSize) {
+                    text = if (waitingForNetwork) {
+                        stringResource(R.string.download_waiting_for_network)
+                    } else if (hasKnownSize) {
                         stringResource(
                             R.string.manager_update_progress_size,
                             formatMegabytes(downloadedSize),
@@ -470,18 +464,6 @@ private fun DownloadProgress(
             }
         }
     }
-}
-
-/** Installer failure details. The dialog title already states that the install failed. */
-@Composable
-private fun InstallFailureContent(message: String) {
-    if (message.isEmpty()) return
-
-    Notice(
-        icon = MaterialSymbols.Rounded.Error,
-        text = message,
-        tone = SemanticTone.Error
-    )
 }
 
 /**
