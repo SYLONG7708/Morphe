@@ -58,6 +58,22 @@ def replace_once(path: Path, expected: str, replacement: str) -> None:
     path.write_text(text.replace(expected, replacement), encoding="utf-8", newline="\n")
 
 
+def replace_patch_name(path: Path) -> None:
+    # Morphe Patches 2.5.0 lets test builds override the release name via -PpatchesName.
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    assignments = [i for i, line in enumerate(lines) if re.match(r"\s*name\s*=", line)]
+    if len(assignments) != 1:
+        raise ValueError(f"Expected exactly one patch name in {path}, found {len(assignments)}")
+    index = assignments[0]
+    if lines[index].strip() not in {
+        'name = "Morphe Patches"',
+        'name = providers.gradleProperty("patchesName").getOrElse("Morphe Patches")',
+    }:
+        raise ValueError(f"Unsupported patch name declaration in {path}")
+    lines[index] = lines[index].replace('"Morphe Patches"', '"SyMorphe UIS7870 Patches"')
+    path.write_text("".join(lines), encoding="utf-8", newline="\n")
+
+
 def replace_microg_version(
     path: Path,
     upstream_version: str,
@@ -149,11 +165,7 @@ def prepare_sources(
         f"version = {derived_patch_version}",
     )
     patch_build = patches_dir / "patches/build.gradle.kts"
-    replace_once(
-        patch_build,
-        'name = "Morphe Patches"',
-        'name = "SyMorphe UIS7870 Patches"',
-    )
+    replace_patch_name(patch_build)
     replace_once(
         patch_build,
         'description = "Patches for Morphe"',

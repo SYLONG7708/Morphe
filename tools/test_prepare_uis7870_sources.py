@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from prepare_uis7870_sources import load_profile, prepare_sources
+from prepare_uis7870_sources import load_profile, prepare_sources, replace_patch_name
 
 
 class PrepareUis7870SourcesTest(unittest.TestCase):
@@ -91,6 +91,10 @@ class PrepareUis7870SourcesTest(unittest.TestCase):
 
         self.assertEqual("1.37.0.7870.1", patch_version)
         self.assertEqual("6.1.4-7870.1", microg_version)
+        self.assertIn(
+            'name = "SyMorphe UIS7870 Patches"',
+            (self.patches / "patches/build.gradle.kts").read_text(encoding="utf-8"),
+        )
         gms_text = next(self.patches.rglob("GmsCoreSupportPatch.kt")).read_text()
         self.assertIn('"com.sylong.autopatch.test"', gms_text)
         self.assertNotIn('"app.revanced.MICROG_PACKAGE_NAME"', gms_text)
@@ -107,6 +111,52 @@ class PrepareUis7870SourcesTest(unittest.TestCase):
         self.assertIn('ext.basePackageName = "com.sylong.autopatch.test"', microg_text)
         self.assertIn("ext.appVersionName = '6.1.4-7870.1'", microg_text)
         self.assertIn("ext.appVersionCode = 260727001", microg_text)
+
+    def test_prepares_patch_name_default_for_morphe_2_5(self) -> None:
+        build = self.patches / "patches/build.gradle.kts"
+        build.write_text(
+            'patches {\n    about {\n'
+            '        name = providers.gradleProperty("patchesName").getOrElse("Morphe Patches")\n'
+            '        description = "Patches for Morphe"\n'
+            '        source = "git@github.com:MorpheApp/morphe-patches.git"\n'
+            '    }\n}\n'
+            'val other = "Morphe Patches"\n',
+            encoding="utf-8",
+        )
+        (self.patches / "gradle.properties").write_text("version = 2.5.0\n", encoding="utf-8")
+
+        prepare_sources(
+            self.patches, self.microg, load_profile(self.profile_path), "2.5.0", "6.1.4", 261213001
+        )
+
+        self.assertEqual(
+            build.read_text(encoding="utf-8"),
+            'patches {\n    about {\n'
+            '        name = providers.gradleProperty("patchesName").getOrElse("SyMorphe UIS7870 Patches")\n'
+            '        description = "Morphe patches derived for safe UIS7870 package coexistence"\n'
+            '        source = "https://github.com/SYLONG7708/Morphe"\n'
+            '    }\n}\n'
+            'val other = "Morphe Patches"\n',
+        )
+
+    def test_rejects_missing_unknown_or_duplicate_patch_names(self) -> None:
+        build = self.patches / "patches/build.gradle.kts"
+        legacy = 'name = "Morphe Patches"'
+        current = 'name = providers.gradleProperty("patchesName").getOrElse("Morphe Patches")'
+        for declaration in (
+            f"// {legacy}",
+            current.replace("patchesName", "otherName"),
+            current.replace("Morphe Patches", "Different Patches"),
+            f"{legacy} + suffix",
+            f"{legacy}\n{current}",
+            f"{current}\n{current}",
+            f'{legacy}\nname = "Different Patches"',
+        ):
+            with self.subTest(declaration=declaration):
+                build.write_text(declaration, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "patch name"):
+                    replace_patch_name(build)
+                self.assertEqual(build.read_text(encoding="utf-8"), declaration)
 
     def test_prepares_microg_7_version_declarations(self) -> None:
         (self.microg / "build.gradle").write_text(
