@@ -1,0 +1,37 @@
+--- a/app/src/main/java/app/morphe/manager/domain/repository/ManagerUpdateRepository.kt
++++ b/app/src/main/java/app/morphe/manager/domain/repository/ManagerUpdateRepository.kt
+@@ -7,6 +7,7 @@
+ 
+ import app.morphe.manager.data.platform.Filesystem
+ import app.morphe.manager.domain.manager.PreferencesManager
++import app.morphe.manager.domain.update.EcosystemUpdateCoordinator
+ import app.morphe.manager.network.api.ReleaseAPI
+ import app.morphe.manager.network.dto.AppUpdateCheck
+ import app.morphe.manager.network.dto.ReleaseAsset
+@@ -29,6 +30,7 @@
+ class ManagerUpdateRepository(
+     private val releaseAPI: ReleaseAPI,
+     private val assetDownloader: AssetDownloader,
++    private val coordinator: EcosystemUpdateCoordinator,
+     private val prefs: PreferencesManager,
+     fs: Filesystem,
+ ) {
+@@ -128,8 +130,16 @@
+         withContext(Dispatchers.IO) {
+             // Routed through AssetDownloader so the manager update survives a blocked GitHub the
+             // same way patch bundles do
+-            assetDownloader.downloadToFile(release.downloadUrl, downloadedApk, onProgress)
+-            downloadedApk.requireCompleteZip("Downloading manager update")
++            val artifact = requireNotNull(release.managerArtifact)
++            val partial = File.createTempFile("manager", ".apk", downloadedApk.parentFile)
++            try {
++                assetDownloader.downloadToFile(artifact.url, partial, onProgress)
++                partial.requireCompleteZip("Downloading manager update")
++                coordinator.verifyDownload(partial, artifact)
++                moveIntoPlace(partial, downloadedApk)
++            } finally {
++                partial.delete()
++            }
+         }
+ 
+     /** Whether [downloadedApk] is still on disk and holds anything worth installing. */

@@ -1,0 +1,10 @@
+--- a/app/src/main/java/app/morphe/manager/ui/screen/home/PatchesListShared.kt
++++ b/app/src/main/java/app/morphe/manager/ui/screen/home/PatchesListShared.kt
+@@ -30,6 +30,7 @@
+ import androidx.compose.ui.unit.dp
+ import app.morphe.manager.R
+ import app.morphe.manager.domain.manager.PreferencesManager
++import org.koin.compose.koinInject
+ import app.morphe.manager.patcher.patch.PatchInfo
+ import app.morphe.manager.ui.screen.shared.*
+ import app.morphe.manager.util.toHsv

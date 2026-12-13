@@ -1,0 +1,19 @@
+--- a/app/src/test/java/app/morphe/manager/patcher/patch/PatchKeyParityTest.kt
++++ b/app/src/test/java/app/morphe/manager/patcher/patch/PatchKeyParityTest.kt
+@@ -9,4 +9,5 @@
+ import app.morphe.patcher.patch.FormFactor
+ import app.morphe.patcher.patch.Patch
++import app.morphe.patcher.patch.bytecodePatch
+ import app.morphe.patcher.patch.patch
+ import kotlin.test.Test
+@@ -63,4 +64,10 @@
+             patchOf("Theme", "unrestricted"),
+             patchOf("Other", "elsewhere", "com.other"),
++            bytecodePatch(name = "Ads", description = "legacy API") {
++                compatibleWith(Compatibility(packageName = app, name = app))
++            },
++            patch(name = "Ads", description = "unified API") {
++                compatibleWith(Compatibility(packageName = app, name = app))
++            },
+             namingNone
+         )

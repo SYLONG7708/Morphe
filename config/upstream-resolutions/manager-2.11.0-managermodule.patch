@@ -1,0 +1,24 @@
+--- a/app/src/main/java/app/morphe/manager/di/ManagerModule.kt
++++ b/app/src/main/java/app/morphe/manager/di/ManagerModule.kt
+@@ -24,6 +24,10 @@
+ import app.morphe.manager.domain.installer.InstallerManager
+ import app.morphe.manager.domain.installer.RootInstaller
+ import app.morphe.manager.domain.installer.SessionInstaller
++import app.morphe.manager.domain.update.BundledEcosystemProvisioner
++import app.morphe.manager.domain.update.DetachedSignatureVerifier
++import app.morphe.manager.domain.update.EcosystemUpdateCoordinator
++import app.morphe.manager.domain.update.SignedUpdateManifestRepository
+ import app.morphe.manager.domain.links.AppLinksManager
+ import app.morphe.manager.domain.manager.*
+ import app.morphe.manager.domain.selection.RunPlanner
+@@ -67,6 +71,10 @@
+     singleOf(::RunPlanner)
+     singleOf(::HomeAppButtonPreferences)
+     singleOf(::AppCoroutineScope)
++    singleOf(::DetachedSignatureVerifier)
++    singleOf(::BundledEcosystemProvisioner)
++    singleOf(::SignedUpdateManifestRepository)
++    singleOf(::EcosystemUpdateCoordinator)
+     singleOf(::AppPatchUpdateChecker)
+     singleOf(::BatchPlanResolver)
+     singleOf(::BatchPatchCoordinator)

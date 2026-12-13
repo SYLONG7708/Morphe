@@ -1,0 +1,115 @@
+--- a/app/src/main/java/app/morphe/manager/ManagerApplication.kt
++++ b/app/src/main/java/app/morphe/manager/ManagerApplication.kt
+@@ -32,6 +32,8 @@
+ import app.morphe.manager.domain.repository.BlocklistRepository
+ import app.morphe.manager.domain.repository.InstalledAppRepository
+ import app.morphe.manager.domain.repository.PatchBundleRepository
++import app.morphe.manager.domain.update.BundledEcosystemProvisioner
++import app.morphe.manager.license.DeviceLicenseManager
+ import app.morphe.manager.network.api.AccessTokens
+ import app.morphe.manager.notification.NotificationChannels
+ import app.morphe.manager.notification.PatchingNotifications
+@@ -39,6 +41,7 @@
+ import app.morphe.manager.notification.UpdateNotifications
+ import app.morphe.manager.ui.screen.shared.AppIconPixels
+ import app.morphe.manager.util.*
++import app.morphe.manager.worker.UpdateCheckWorker
+ import coil.Coil
+ import coil.ImageLoader
+ import com.topjohnwu.superuser.Shell
+@@ -89,9 +92,11 @@
+         private const val LEGACY_AUTO_PATCH_WORK = "morphe_auto_patch"
+     }
+     private val scope = MainScope()
++    private val licensedRuntimeGate = LicensedRuntimeGate()
+     private val prefs: PreferencesManager by inject()
+     private val tokens: AccessTokens by inject()
+     private val patchBundleRepository: PatchBundleRepository by inject()
++    private val bundledEcosystemProvisioner: BundledEcosystemProvisioner by inject()
+     private val blocklistRepository: BlocklistRepository by inject()
+     private val fs: Filesystem by inject()
+     private val installedAppRepository: InstalledAppRepository by inject()
+@@ -105,6 +110,10 @@
+     override fun onCreate() {
+         super.onCreate()
+ 
++        if (!AppIntegrity.isAuthentic(this)) {
++            Log.e(tag, "SyMorphe signing certificate verification failed")
++            throw SecurityException("SyMorphe installation integrity verification failed")
++        }
+         // The patcher process only hosts the run, none of the app is of use to it
+         if (currentProcessName() != packageName) return
+ 
+@@ -157,8 +166,24 @@
+ 
+         observeLanguage()
+         observeLauncherShortcuts()
+-
+-        // Preload preferences and kick off background worker/FCM sync
++        registerActivityTracking()
++
++        if (!DeviceLicenseManager.isLicensed(this)) {
++            UpdateCheckWorker.cancel(this)
++            Log.i(tag, "SyMorphe is waiting for device-bound owner authorization")
++        } else {
++            onDeviceLicenseAvailable()
++        }
++    }
++
++    /** Starts all network and patching services immediately after an in-process activation. */
++    fun onDeviceLicenseAvailable() {
++        if (!DeviceLicenseManager.isLicensed(this)) return
++        licensedRuntimeGate.start(::startLicensedRuntime)
++    }
++
++    private fun startLicensedRuntime() {
++        // Preload preferences and kick off background update checks
+         scope.launch {
+             prefs.preload()
+ 
+@@ -170,14 +195,22 @@
+                 autoBackup.disable()
+             }
+ 
+-            updateDelivery.sync()
++            updateDelivery.sync(runNow = true)
+             WorkManager.getInstance(this@ManagerApplication).cancelUniqueWork(LEGACY_AUTO_PATCH_WORK)
+         }
+ 
+         // First touch of the repository builds the Ktor client, which costs seconds on a cold
+         // start, so it happens here on a background dispatcher rather than in the Koin graph
+         scope.launch(Dispatchers.Default) {
+-            patchBundleRepository.reload()
++            with(patchBundleRepository) {
++                reload()
++                if (BuildConfig.BUNDLED_ECOSYSTEM_ENABLED) {
++                    runCatching { bundledEcosystemProvisioner.provision() }
++                        .onFailure { error ->
++                            Log.e(tag, "Bundled UIS7870 ecosystem provisioning failed", error)
++                        }
++                }
++            }
+         }
+ 
+         // Cache first for offline launches, then refresh from the network. Any matches are
+@@ -188,8 +221,10 @@
+             blocklistRepository.refresh()
+             patchBundleRepository.logBlockedSources()
+         }
+-
+-        // Fresh-start cleanup, the work that waits for a screen and the backup made on leaving
++    }
++
++    private fun registerActivityTracking() {
++        // Fresh-start cleanup and the work that waits for a screen
+         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+             private var firstActivityCreated = false
+             private var startedActivityCount = 0
+@@ -342,6 +377,7 @@
+      * broadcast has nobody to show an update check or its failures to.
+      */
+     private fun onFirstScreenCreated() {
++        if (!DeviceLicenseManager.isLicensed(this)) return
+         scope.launch(Dispatchers.Default) {
+             patchBundleRepository.updateCheck()
+         }

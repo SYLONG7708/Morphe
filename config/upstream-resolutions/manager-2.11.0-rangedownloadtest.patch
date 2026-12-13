@@ -1,0 +1,21 @@
+--- a/app/src/test/java/app/morphe/manager/network/service/RangeDownloadTest.kt
++++ b/app/src/test/java/app/morphe/manager/network/service/RangeDownloadTest.kt
+@@ -14,6 +14,7 @@
+ import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withTimeout
+ import kotlinx.serialization.json.Json
+ import okhttp3.OkHttpClient
+ import java.io.File
+@@ -78,8 +79,9 @@
+         return "http://127.0.0.1:${server.address.port}/patches.mpp"
+     }
+ 
+-    private suspend fun download(url: String) =
++    private suspend fun download(url: String) = withTimeout(30_000) {
+         HttpService(Json, client, OkHttpClient(), online).downloadToFile(saveLocation = target, builder = { url(url) })
++    }
+ 
+     @Test
+     fun `a short range response is resumed instead of leaving a hole`() = runBlocking {

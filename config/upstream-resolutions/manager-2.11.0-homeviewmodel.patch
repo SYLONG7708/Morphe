@@ -1,0 +1,23 @@
+--- a/app/src/main/java/app/morphe/manager/ui/viewmodel/HomeViewModel.kt
++++ b/app/src/main/java/app/morphe/manager/ui/viewmodel/HomeViewModel.kt
+@@ -131,6 +131,9 @@
+ 
+     // Read by the patch flow and the check that lets it start, so the two never disagree
+     private val loadedVersions = versionCatalog.loadedVersions
++    val oneTapReady = combine(loadedVersions, availablePatches, bundleUpdateProgress) { versions, count, progress ->
++        versions != null && count > 0 && progress == null
++    }.distinctUntilChanged()
+ 
+     // Convenience accessor - reads the current value synchronously for non-reactive call sites
+     val compatibleVersions: Map<String, List<BundledAppTarget>> get() = loadedVersions.value.orEmpty()
+@@ -139,7 +142,9 @@
+      * Sets up a patching run for one app, and the dialogs it goes through. Given the scope of this
+      * screen to run in and the version data the app list reads too, the rest comes from Koin.
+      */
+-    val patchFlow: PatchFlow = get { parametersOf(viewModelScope, loadedVersions) }
++    val patchFlow: PatchFlow = get<PatchFlow> { parametersOf(viewModelScope, loadedVersions) }.also {
++        it.requestInstallPermission = { showAndroid11Dialog = true }
++    }
+ 
+     init {
+         observeManagerUpdate()

@@ -53,10 +53,14 @@ def restore(root: Path = ROOT) -> None:
             if os.name != "nt":
                 wrapper.chmod(0o755)
             # Generate official artifacts without the private GPG signing/publish task.
+            # Patcher 2.9 moved Manager's app.morphe coordinate to the gitHubPackages publication.
             publication = f"{name}-publication"
+            if name == "morphe-patcher" and tuple(map(int, version.split("."))) >= (2, 9, 0):
+                publication = "gitHubPackages"
+            task_suffix = publication[0].upper() + publication[1:] + "Publication"
             subprocess.run([str(wrapper), "test", "jar", "sourcesJar",
-                            f"generatePomFileFor{publication.capitalize()}Publication",
-                            f"generateMetadataFileFor{publication.capitalize()}Publication",
+                            f"generatePomFileFor{task_suffix}",
+                            f"generateMetadataFileFor{task_suffix}",
                             "--no-daemon", "--console=plain"], cwd=source, check=True)
             target.mkdir(parents=True, exist_ok=True)
             for suffix in (".jar", "-sources.jar"):

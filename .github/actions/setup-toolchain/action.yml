@@ -21,7 +21,7 @@ runs:
       shell: bash
       run: |
         python3 tools/ci_retry.py -- sdkmanager \
-          'platform-tools' 'platforms;android-36' 'platforms;android-37.0' \
+          'platform-tools' 'platforms;android-36' 'platforms;android-37.0' 'platforms;android-37.1' \
           'build-tools;36.0.0' 'build-tools;37.0.0' 'cmake;3.22.1' 'ndk;28.2.13676358'
         test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
         test -x "$ANDROID_HOME/build-tools/37.0.0/d8"

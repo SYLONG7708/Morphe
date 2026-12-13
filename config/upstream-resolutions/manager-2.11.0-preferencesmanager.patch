@@ -1,0 +1,70 @@
+--- a/app/src/main/java/app/morphe/manager/domain/manager/PreferencesManager.kt
++++ b/app/src/main/java/app/morphe/manager/domain/manager/PreferencesManager.kt
+@@ -114,10 +114,10 @@
+     val experimentalVersionsConfirmed = stringSetPreference("experimental_versions_confirmed", emptySet())
+ 
+     /**  Whether to send Android system notifications when updates are available in the background. */
+-    val backgroundUpdateNotifications = booleanPreference("background_update_notifications", false)
++    val backgroundUpdateNotifications = booleanPreference("background_update_notifications", true)
+ 
+     /**  How often the background update check should run. */
+-    val updateCheckInterval = enumPreference("update_check_interval", ScheduleInterval.DAILY)
++    val updateCheckInterval = enumPreference("update_check_interval", ScheduleInterval.HOURLY)
+ 
+     /** Whether other apps may start a batch patch run through an intent. */
+     val externalBatchPatchEnabled = booleanPreference("external_batch_patch_enabled", false)
+@@ -135,6 +135,9 @@
+     val communityNoticeAcknowledged = booleanPreference("community_notice_acknowledged", false)
+ 
+     val useExpertMode = booleanPreference("use_expert_mode", false)
++
++    /** Whether patch lists are sectioned by the categories their bundle declares. */
++    val groupPatchesByCategory = booleanPreference("group_patches_by_category", true)
+ 
+     val stripUnusedNativeLibs = booleanPreference("strip_unused_native_libs", false)
+ 
+@@ -194,6 +197,12 @@
+ 
+     /** Covers the token of every host, under the key it had while GitHub was the only one. */
+     val includeGitHubPatInExports = booleanPreference("include_github_pat_in_exports", false)
++
++    /** Downloads verified manager and MicroG assets without asking the user to choose files. */
++    val automaticEcosystemUpdates = booleanPreference("automatic_ecosystem_updates", true)
++    /** Highest signed manifest sequence accepted; prevents replaying an older release. */
++    val lastAcceptedManifestSequence =
++        longPreference("last_accepted_manifest_sequence", 0L)
+ 
+     val autoUpdates = enumPreference("auto_updates", AutoUpdates.DOWNLOAD)
+ 
+@@ -393,6 +402,7 @@
+         val matrixBackgroundUnlocked: Boolean? = null,
+         val seasonalThemes: Boolean? = null,
+         val useExpertMode: Boolean? = null,
++        val groupPatchesByCategory: Boolean? = null,
+         val updateCheckInterval: ScheduleInterval? = null,
+         val externalBatchPatchEnabled: Boolean? = null,
+         val externalBatchPatchAllowlist: Set<String>? = null,
+@@ -468,6 +478,7 @@
+                 matrixBackgroundUnlocked = matrixBackgroundUnlocked.takeIf { appearance },
+                 seasonalThemes = seasonalThemes.takeIf { appearance },
+                 useExpertMode = useExpertMode.takeIf { patching },
++                groupPatchesByCategory = groupPatchesByCategory.takeIf { appearance },
+                 updateCheckInterval = updateCheckInterval.takeIf { updates },
+                 externalBatchPatchEnabled = externalBatchPatchEnabled.takeIf { patching },
+                 externalBatchPatchAllowlist = externalBatchPatchAllowlist.takeIf { patching },
+@@ -531,6 +542,7 @@
+         matrixBackgroundUnlocked = matrixBackgroundUnlocked.get(),
+         seasonalThemes = seasonalThemes.get(),
+         useExpertMode = useExpertMode.get(),
++        groupPatchesByCategory = groupPatchesByCategory.get(),
+         updateCheckInterval = updateCheckInterval.get(),
+         externalBatchPatchEnabled = externalBatchPatchEnabled.get(),
+         externalBatchPatchAllowlist = externalBatchPatchAllowlist.get(),
+@@ -613,6 +625,7 @@
+         snapshot.matrixBackgroundUnlocked?.let { matrixBackgroundUnlocked.value = it }
+         snapshot.seasonalThemes?.let { seasonalThemes.value = it }
+         snapshot.useExpertMode?.let { useExpertMode.value = it }
++        snapshot.groupPatchesByCategory?.let { groupPatchesByCategory.value = it }
+         snapshot.updateCheckInterval?.let { updateCheckInterval.value = it }
+         snapshot.externalBatchPatchEnabled?.let { externalBatchPatchEnabled.value = it }
+         snapshot.externalBatchPatchAllowlist?.let { externalBatchPatchAllowlist.value = it }

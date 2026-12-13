@@ -1,0 +1,36 @@
+--- a/app/src/main/java/app/morphe/manager/ui/viewmodel/InstallViewModel.kt
++++ b/app/src/main/java/app/morphe/manager/ui/viewmodel/InstallViewModel.kt
+@@ -166,6 +166,22 @@
+ 
+     /** Installs one after another through this installer, see [InstallQueue]. */
+     val installQueue = InstallQueue(this, viewModelScope, app, messages)
++
++    // Request access before creating a session. Some devices drop it during the settings redirect.
++    var installPermissionRequestPending by mutableStateOf(false)
++        private set
++
++    fun onInstallPermissionResult(granted: Boolean) {
++        if (!installPermissionRequestPending) return
++        installPermissionRequestPending = false
++        installState = InstallState.Ready
++        if (granted && pm.canInstallPackages()) {
++            oneTimeInstallerToken = pendingInstallToken
++            if (!retryPendingInstall()) {
++                handleInstallError(app.getString(R.string.install_app_fail, "Pending install data missing"))
++            }
++        }
++    }
+ 
+     private var oneTimeInstallerToken: InstallerManager.Token? = null
+     private var selectedInstallerToken: InstallerManager.Token? = null
+@@ -355,6 +371,10 @@
+     ) {
+         currentInstallType = plan.installType
+         pendingInstallToken = plan.token
++        if (plan == InstallerManager.InstallPlan.Internal && !pm.canInstallPackages()) {
++            installPermissionRequestPending = true
++            return
++        }
+         val targetPackageName = readPackageName(outputFile)
+         val external = plan as? InstallerManager.InstallPlan.External
+         external?.let { messages.show(R.string.installer_external_launched, it.installerLabel) }

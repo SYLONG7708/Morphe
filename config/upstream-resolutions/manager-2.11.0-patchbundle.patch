@@ -1,0 +1,78 @@
+--- a/app/src/main/java/app/morphe/manager/patcher/patch/PatchBundle.kt
++++ b/app/src/main/java/app/morphe/manager/patcher/patch/PatchBundle.kt
+@@ -12,6 +12,8 @@
+ 
+ import android.os.Build
+ import android.os.Parcelable
++import app.morphe.manager.BuildConfig
++import app.morphe.patcher.patch.compareVersions
+ import app.morphe.patcher.patch.Patch
+ import app.morphe.patcher.patch.PatchBundleManifest
+ import app.morphe.patcher.patch.loadPatchesFromDex
+@@ -19,12 +21,64 @@
+ import kotlinx.parcelize.Parcelize
+ import java.io.File
+ import java.util.jar.JarFile
++import java.util.zip.ZipFile
+ 
+ @Parcelize
+ data class PatchBundle(val patchesJar: String) : Parcelable {
+-    /** What [patchesJar] declares about itself, null when it has no readable manifest. */
++    /** On older Android releases JarFile can omit custom attributes. Unfold them from the raw entry. */
+     @IgnoredOnParcel
+-    val manifest by lazy { PatchBundleManifest.of(File(patchesJar)) }
++    private val rawManifestAttributes: Map<String, String> by lazy {
++        runCatching {
++            ZipFile(patchesJar).use { zip ->
++                val entry = zip.getEntry("META-INF/MANIFEST.MF")
++                    ?: return@use emptyMap<String, String>()
++                zip.getInputStream(entry).bufferedReader().useLines { lines ->
++                    val unfolded = mutableListOf<String>()
++                    lines.takeWhile { it.isNotEmpty() }.forEach { line ->
++                        when {
++                            line.startsWith(" ") && unfolded.isNotEmpty() -> {
++                                val last = unfolded.lastIndex
++                                unfolded[last] = unfolded[last] + line.drop(1)
++                            }
++                            else -> unfolded += line
++                        }
++                    }
++                    unfolded.mapNotNull { line ->
++                        val separator = line.indexOf(':')
++                        if (separator <= 0) {
++                            null
++                        } else {
++                            line.substring(0, separator).trim().lowercase() to
++                                line.substring(separator + 1).trim().ifBlank { return@mapNotNull null }
++                        }
++                    }.toMap()
++                }
++            }
++        }.getOrDefault(emptyMap())
++    }
++
++    @IgnoredOnParcel
++    val manifest by lazy {
++        val parsed = PatchBundleManifest.of(File(patchesJar))
++        if (parsed == null && rawManifestAttributes.isEmpty()) return@lazy null
++        val required = parsed?.patcherVersion ?: rawManifestAttributes["patcher-version"]
++        ManifestAttributes(
++            name = parsed?.name ?: rawManifestAttributes["name"],
++            version = parsed?.version ?: rawManifestAttributes["version"],
++            patcherVersion = required,
++            needsUpgrade = parsed?.requiresNewerPatcher() == true ||
++                (required != null && compareVersions(required, BuildConfig.PATCHER_VERSION) > 0)
++        )
++    }
++
++    data class ManifestAttributes(
++        val name: String?,
++        val version: String?,
++        val patcherVersion: String?,
++        private val needsUpgrade: Boolean
++    ) {
++        fun requiresNewerPatcher() = needsUpgrade
++    }
+ 
+     object Loader {
+         /** Every patch [bundle] declares, read from its dex into this process. */

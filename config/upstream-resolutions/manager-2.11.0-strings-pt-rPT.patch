@@ -1,0 +1,11 @@
+--- a/app/src/main/res/values-pt-rPT/strings.xml
++++ b/app/src/main/res/values-pt-rPT/strings.xml
+@@ -755,7 +755,7 @@
+     <string name="patcher_message_6">Hoje é um novo dia. Olhe para o céu, está tão bonito… 🌤️</string>
+     <string name="patcher_message_7">A ajustar 1s e 0s… 🤖</string>
+     <string name="patcher_message_8">A desemaranhar espaguete digital… 🍝</string>
+-    <!-- Morphe patches fix YouTube bugs that Google still has not fixed. -->
++    <!-- SyMorphe patches fix YouTube bugs that Google still has not fixed. -->
+     <string name="patcher_message_9">A corrigir bugs na aplicação original… 🪲</string>
+     <string name="patcher_message_10">Vale a pena esperar pelas grandes modificações… ⏳</string>
+     <string name="patcher_message_11">A polir pixeis até brilharem… 💎</string>

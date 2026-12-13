@@ -1,0 +1,28 @@
+--- a/app/src/main/java/app/morphe/manager/network/dto/ReleaseAsset.kt
++++ b/app/src/main/java/app/morphe/manager/network/dto/ReleaseAsset.kt
+@@ -10,6 +10,7 @@
+ 
+ package app.morphe.manager.network.dto
+ 
++import app.morphe.manager.domain.update.UpdateArtifact
+ import app.morphe.manager.network.api.parseTimestamp
+ import kotlinx.serialization.KSerializer
+ import kotlinx.serialization.SerialName
+@@ -29,6 +30,8 @@
+     @SerialName("created_at")
+     @Serializable(with = LocalDateTimeSerializer::class)
+     val createdAt: LocalDateTime,
++    @SerialName("signature_download_url")
++    val signatureDownloadUrl: String? = null,
+     /** Key the bundles of the source are signed with, see PatchBundleSignature. */
+     @SerialName("public_key")
+     val publicKey: String? = null,
+@@ -36,6 +39,8 @@
+     val pageUrl: String? = null,
+     val description: String,
+     val version: String,
++    // Only set from a verified manifest, never from remote asset JSON.
++    @kotlinx.serialization.Transient val managerArtifact: UpdateArtifact? = null,
+ ) {
+     val createdAtMillis: Long get() = createdAt.toInstant(ZoneOffset.UTC).toEpochMilli()
+ }

@@ -1,0 +1,120 @@
+--- a/app/src/main/java/app/morphe/manager/ui/viewmodel/PatcherViewModel.kt
++++ b/app/src/main/java/app/morphe/manager/ui/viewmodel/PatcherViewModel.kt
+@@ -14,6 +14,7 @@
+ import android.content.Intent
+ import android.content.pm.PackageInfo
+ import android.net.Uri
++import android.os.Build
+ import android.os.Bundle
+ import android.os.ParcelUuid
+ import android.os.PowerManager
+@@ -39,6 +40,8 @@
+ import app.morphe.manager.domain.manager.PatchOptionsPreferencesManager
+ import app.morphe.manager.domain.manager.PreferencesManager
+ import app.morphe.manager.domain.repository.*
++import app.morphe.manager.BuildConfig
++import app.morphe.manager.domain.update.SafeIntegrationProfile
+ import app.morphe.manager.domain.selection.SavedPatchConfiguration
+ import app.morphe.manager.domain.worker.WorkerRepository
+ import app.morphe.manager.notification.OngoingContent
+@@ -645,7 +648,15 @@
+         // Checked by name alone: a source that is gone, or one that dropped every patch picked
+         // from it, is exactly the case a fallback to the picked names would hide
+         val scopedBundles = scopedBundles()
+-        val missing = input.selectedPatches.mapValues { (uid, patches) ->
++        val safeSelection = SafeIntegrationProfile.enforceYouTubePatches(
++            sourcePackage = packageName,
++            patches = input.selectedPatches,
++            availablePatches = scopedBundles.mapValues { (_, bundle) ->
++                bundle.patches.mapTo(mutableSetOf()) { it.name }
++            },
++        )
++        runSelection = safeSelection
++        val missing = safeSelection.mapValues { (uid, patches) ->
+             patches - scopedBundles[uid]?.patches?.mapTo(mutableSetOf()) { it.name }.orEmpty()
+         }.filterValues { it.isNotEmpty() }
+         if (missing.isNotEmpty()) {
+@@ -655,12 +666,14 @@
+                 )
+                 return false
+             }
+-            runSelection = input.selectedPatches
++            runSelection = safeSelection
+                 .mapValues { (uid, patches) -> patches - missing[uid].orEmpty() }
+                 .filterValues { it.isNotEmpty() }
+             patchRun.totalPatches = patchCount
+         }
+ 
++        appliedSelection = runSelection
++        patchRun.totalPatches = patchCount
+         patchSourcesForLog = collectSelectedBundleMetadata()
+ 
+         // Check that all selected bundles are compatible with the patcher bundled in this
+@@ -693,7 +706,11 @@
+             return false
+         }
+ 
+-        startWorker(appliedOptions)
++        startWorker(SafeIntegrationProfile.enforceYouTubeOptions(
++            sourcePackage = packageName,
++            patches = runSelection,
++            options = appliedOptions,
++        ))
+         return true
+     }
+ 
+@@ -707,6 +724,7 @@
+     }
+ 
+     private fun startWorker(options: Options) {
++        appliedOptions = options
+         releaseForeground()
+         foregroundHold = foregroundWork.hold(
+             OngoingContent(
+@@ -913,6 +931,17 @@
+             } finally {
+                 _isSaving.value = false
+             }
++        }
++    }
++
++    fun exportToDownloads() = viewModelScope.launch {
++        if (_isSaving.value || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@launch
++        _isSaving.value = true
++        try {
++            ensureExportMetadata()
++            finishExport(app.exportApkToDownloads(outputFile, exportFileName))
++        } finally {
++            _isSaving.value = false
+         }
+     }
+ 
+@@ -1149,16 +1178,18 @@
+     }
+ 
+     private fun scheduleAutoInstallIfNeeded() = viewModelScope.launch {
+-        // A patch is free to rename the app, and the name it built under is the one being replaced
+-        val target = patchedApp()?.packageName ?: packageName
+-        if (!installerManager.autoInstallAllowed(target, mount = usingMountInstall)) {
+-            releaseForeground()
+-            return@launch
+-        }
+-        autoInstallPending = true
+-        // Allowed only where no system dialog comes up, so it starts right away, whatever is on
+-        // screen. What it may still have to ask waits for the success screen. An install the
+-        // user already started takes its place
++        // Keep the bundled flow on the normal installer, including its permission and rename checks.
++        if (BuildConfig.BUNDLED_ECOSYSTEM_ENABLED) {
++            autoInstallPending = true
++            delay(successScreenDelay)
++        } else {
++            val target = patchedApp()?.packageName ?: packageName
++            if (!installerManager.autoInstallAllowed(target, mount = usingMountInstall)) {
++                releaseForeground()
++                return@launch
++            }
++            autoInstallPending = true
++        }
+         if (installer.installState is InstallViewModel.InstallState.Ready) startInstall(automatic = true)
+         // The installer owns the state from here, and an attempt that ends in nothing must not
+         // leave the screen claiming an install forever

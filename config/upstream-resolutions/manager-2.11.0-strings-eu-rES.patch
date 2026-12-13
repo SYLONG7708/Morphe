@@ -1,0 +1,11 @@
+--- a/app/src/main/res/values-eu-rES/strings.xml
++++ b/app/src/main/res/values-eu-rES/strings.xml
+@@ -755,7 +755,7 @@
+     <string name="patcher_message_6">Begiratu kanpora, eguraldi ederra dago… 🌤️</string>
+     <string name="patcher_message_7">1ak eta 0ak egokitzen ari zara… 🤖</string>
+     <string name="patcher_message_8">Espagueti digitalak askatzen… 🍝</string>
+-    <!-- Morphe patches fix YouTube bugs that Google still has not fixed. -->
++    <!-- SyMorphe patches fix YouTube bugs that Google still has not fixed. -->
+     <string name="patcher_message_9">Patchatu gabeko aplikazioaren akatsak konpontzen ari gara… 🪲</string>
+     <string name="patcher_message_10">Patch onek itxarona merezi dute… ⏳</string>
+     <string name="patcher_message_11">Pixelak distiratu arte leuntzen… 💎</string>

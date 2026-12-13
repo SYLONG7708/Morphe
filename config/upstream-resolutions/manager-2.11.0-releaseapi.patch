@@ -1,0 +1,178 @@
+--- a/app/src/main/java/app/morphe/manager/network/api/ReleaseAPI.kt
++++ b/app/src/main/java/app/morphe/manager/network/api/ReleaseAPI.kt
+@@ -11,10 +11,15 @@
+ package app.morphe.manager.network.api
+ 
+ import android.util.Log
++import android.os.Build
+ import app.morphe.manager.BuildConfig
+ import app.morphe.manager.domain.bundles.PatchBundleSource
+ import app.morphe.manager.domain.bundles.PatchSourceHeaders
+ import app.morphe.manager.domain.manager.PreferencesManager
++import app.morphe.manager.domain.update.SignedUpdateManifestRepository
++import app.morphe.manager.domain.update.DeviceProfile
++import app.morphe.manager.domain.update.resolveManagerArtifact
++import kotlinx.coroutines.CancellationException
+ import app.morphe.manager.network.dto.*
+ import app.morphe.manager.network.service.HttpService
+ import app.morphe.manager.network.utils.APIFailure
+@@ -111,6 +116,7 @@
+ class ReleaseAPI(
+     @PublishedApi internal val client: HttpService,
+     private val prefs: PreferencesManager,
++    private val signedManifest: SignedUpdateManifestRepository,
+     @PublishedApi internal val tokens: AccessTokens
+ ) {
+     /**
+@@ -257,6 +263,7 @@
+      * Maps a [GitHubRelease] + its [GitHubAsset] into the unified [ReleaseAsset] format.
+      *
+      * The release page URL is always set to the GitHub Releases tag page.
++     * A matching `.sig` / `.asc` signature asset is automatically attached if present.
+      */
+     private fun mapReleaseToAsset(
+         config: RepoConfig,
+@@ -269,6 +276,7 @@
+         return ReleaseAsset(
+             downloadUrl = asset.downloadUrl,
+             createdAt = parseTimestamp(timestamp),
++            signatureDownloadUrl = findSignatureUrl(release, asset),
+             pageUrl = releasePageUrl(config.htmlUrl, release.tagName),
+             description = release.body?.ifBlank { release.name.orEmpty() } ?: release.name.orEmpty(),
+             version = release.tagName
+@@ -283,6 +291,7 @@
+         return ReleaseAsset(
+             downloadUrl = releaseInfo.downloadUrl,
+             createdAt = parseTimestamp(releaseInfo.createdAt),
++            signatureDownloadUrl = releaseInfo.signatureDownloadUrl,
+             pageUrl = releasePageUrl(config.htmlUrl, version),
+             description = releaseInfo.description,
+             version = version
+@@ -297,11 +306,33 @@
+         return ReleaseAsset(
+             downloadUrl = releaseInfo.downloadUrl,
+             createdAt = parseTimestamp(releaseInfo.createdAt),
++            // Treat empty string the same as absent — some JSON files emit ""
++            signatureDownloadUrl = releaseInfo.signatureDownloadUrl?.ifBlank { null },
+             publicKey = releaseInfo.publicKey,
+             pageUrl = releasePageUrl(config.htmlUrl, version),
+             description = releaseInfo.description,
+             version = version
+         )
++    }
++
++    /**
++     * Searches [release] assets for a detached signature file matching [asset].
++     *
++     * Candidates checked in priority order:
++     *  1. `<full-name>.sig`
++     *  2. `<full-name>.asc`
++     *  3. `<name-without-extension>.sig`
++     *  4. `<name-without-extension>.asc`
++     */
++    private fun findSignatureUrl(release: GitHubRelease, asset: GitHubAsset): String? {
++        val base = asset.name.substringBeforeLast('.', asset.name)
++        val candidates = setOf(
++            "${asset.name}.sig",
++            "${asset.name}.asc",
++            "$base.sig",
++            "$base.asc"
++        )
++        return release.assets.firstOrNull { it.name in candidates }?.downloadUrl
+     }
+ 
+     /** Returns true if [asset] looks like an Android APK by name or content-type. */
+@@ -361,52 +392,33 @@
+             is APIResponse.Failure -> APIResponse.Failure(error)
+         }
+ 
+-    /**
+-     * Checks whether a newer version of the manager is out.
+-     *
+-     * Channel selection logic, mirroring the FCM subscriptions of
+-     * [app.morphe.manager.notification.UpdateNotificationDelivery.sync]:
+-     *  - [usePrereleases] → use `dev` branch / prerelease channel
+-     *  - Otherwise → use `main` branch / stable channel
+-     *
+-     * Update sources:
+-     *  - Primary: static JSON file ([USE_MANAGER_DIRECT_JSON] == true)
+-     *  - Fallback: the same file through the Morphe API, then GitHub Releases API
+-     *
+-     * A newer version is reported only once its APK is downloadable, so a release that is
+-     * already announced but still uploading is treated as if it did not exist yet.
+-     */
++    /** Both settings use this edition's signed stable manifest. Never fall back to another APK. */
++    @Suppress("UNUSED_PARAMETER")
+     suspend fun checkAppUpdate(usePrereleases: Boolean): AppUpdateCheck {
+-        val branch = if (usePrereleases) BRANCH_DEV else BRANCH_STABLE
+-
+-        val candidate = if (USE_MANAGER_DIRECT_JSON) {
+-            getManagerFromJson(branch).fallbackTo {
+-                Log.w(LOG_TAG, "Manager JSON unavailable, falling back to Morphe API")
+-                getManagerFromApi(branch)
+-            }.fallbackTo {
+-                Log.w(LOG_TAG, "Manager JSON unavailable through Morphe API, falling back to GitHub API")
+-                getManagerFromGitHub()
+-            }
+-        } else {
+-            getManagerFromGitHub()
+-        }.getOrNull() ?: return AppUpdateCheck.Failed
+-
+-        // Return only if the remote version is strictly newer than what's installed. The stable
+-        // channel offers stable builds alone: merging dev into main carries the dev release file
+-        // along, and it stays there until the stable release replaces it
+-        val update = candidate.takeIf {
+-            (usePrereleases || !it.version.contains('-')) &&
+-                    isNewerVersion(BuildConfig.VERSION_NAME, it.version)
+-        } ?: return AppUpdateCheck.UpToDate
+-
+-        // Only a definitive "not there" hides the update: a check that could not run at all
+-        // must not keep a real release from being offered
+-        if (client.isReachable(update.downloadUrl) == false) {
+-            Log.d(LOG_TAG, "Manager update ${update.version} is announced but its APK is not downloadable yet")
+-            return AppUpdateCheck.UpToDate
+-        }
+-
+-        return AppUpdateCheck.Available(update)
++        return try {
++            val manifest = signedManifest.fetch()
++            val artifact = resolveManagerArtifact(
++                manifest.manager.artifacts,
++                DeviceProfile(Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS.toList()),
++                BuildConfig.APPLICATION_ID,
++            ) ?: return AppUpdateCheck.Failed
++            val versionCode = artifact.versionCode ?: return AppUpdateCheck.Failed
++            if (versionCode <= BuildConfig.VERSION_CODE) return AppUpdateCheck.UpToDate
++            AppUpdateCheck.Available(ReleaseAsset(
++                managerArtifact = artifact,
++                downloadUrl = artifact.url,
++                signatureDownloadUrl = artifact.signatureUrl,
++                pageUrl = "https://github.com/SYLONG7708/Morphe/releases",
++                createdAt = parseTimestamp(manifest.publishedAt),
++                description = "SyMorphe verified update",
++                version = artifact.versionName ?: manifest.manager.version,
++            ))
++        } catch (error: CancellationException) {
++            throw error
++        } catch (error: Exception) {
++            Log.w(tag, "Signed manager update unavailable; keeping the installed edition", error)
++            AppUpdateCheck.Failed
++        }
+     }
+ 
+     /**
+@@ -415,7 +427,13 @@
+      */
+     private suspend fun getPatchesFromApi(usePrerelease: Boolean): APIResponse<ReleaseAsset> {
+         val route = if (usePrerelease) "patches/prerelease" else "patches"
+-        return apiRequest(route)
++        // This endpoint is official; do not assign its key to the derived JSON channel.
++        return when (val response = apiRequest<ReleaseAsset>(route)) {
++            is APIResponse.Success -> APIResponse.Success(response.data.copy(
++                publicKey = response.data.publicKey ?: SOURCE_SIGNING_KEY
++            ))
++            else -> response
++        }
+     }
+ 
+     /**

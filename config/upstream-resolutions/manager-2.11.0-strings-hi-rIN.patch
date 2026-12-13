@@ -1,0 +1,44 @@
+--- a/app/src/main/res/values-hi-rIN/strings.xml
++++ b/app/src/main/res/values-hi-rIN/strings.xml
+@@ -690,7 +690,7 @@
+     <!-- The patched APK is for another kind of device, such as TV or Wear OS, so it may not start on this one -->
+     <string name="patcher_built_for_other_device">%s के लिए बनाया गया है, इसलिए यह यहाँ शुरू नहीं हो सकता है। उस डिवाइस पर इंस्टॉल करने के लिए इसे सेव करें</string>
+     <string name="patcher_installed_conflict_title">अनइंस्टॉल आवश्यक है</string>
+-    <string name="patcher_installed_conflict_body">"Morphe अपने स्वयं के प्रमाणपत्र के साथ पैच्ड ऐप्स पर हस्ताक्षर करता है, जो मूल से अलग है। Android को पैच्ड ऐप को इंस्टॉल करने से पहले मौजूदा संस्करण को हटाने की आवश्यकता होती है।
++    <string name="patcher_installed_conflict_body">"SyMorphe अपने स्वयं के प्रमाणपत्र के साथ पैच्ड ऐप्स पर हस्ताक्षर करता है, जो मूल से अलग है। Android को पैच्ड ऐप को इंस्टॉल करने से पहले मौजूदा संस्करण को हटाने की आवश्यकता होती है।
+ 
+ अनइंस्टॉल करने से सभी ऐप डेटा स्थायी रूप से मिट जाएगा।"</string>
+     <string name="patcher_install_error_title">इंस्टॉलेशन त्रुटि</string>
+@@ -755,7 +755,7 @@
+     <string name="patcher_message_6">बाहर देखें, वहाँ मौसम अच्छा है… 🌤️</string>
+     <string name="patcher_message_7">1s और 0s समायोजित किए जा रहे हैं… 🤖</string>
+     <string name="patcher_message_8">डिजिटल स्पेगेटी सुलझाई जा रही है… 🍝</string>
+-    <!-- Morphe patches fix YouTube bugs that Google still has not fixed. -->
++    <!-- SyMorphe patches fix YouTube bugs that Google still has not fixed. -->
+     <string name="patcher_message_9">अपैच किए गए ऐप में बग्स को ठीक कर रहा हूँ… 🪲</string>
+     <string name="patcher_message_10">अच्छे पैच का इंतज़ार सार्थक है… ⏳</string>
+     <string name="patcher_message_11">चमकने तक पिक्सेल पॉलिश किए जा रहे हैं… 💎</string>
+@@ -1645,7 +1645,7 @@
+     <string name="onboarding_signing_key_desc">अपने पैच किए गए ऐप्स पर हस्ताक्षर करने वाली कुंजी का बैकअप लें। इसके बिना, उन्हें अनइंस्टॉल करने के बाद ही अपडेट किया जा सकता है</string>
+     <string name="onboarding_swipe_title">स्वाइप इशारे</string>
+     <string name="onboarding_swipe_desc">अपने उपलब्ध पैच देखने के लिए किसी ऐप कार्ड पर दाईं ओर स्वाइप करें। होम स्क्रीन से कार्ड को छिपाने के लिए बाईं ओर स्वाइप करें।</string>
+-    <string name="onboarding_settings_desc">Morphe को अनुकूलित करें: दिखावट, उन्नत विकल्प और सिस्टम उपकरण।</string>
++    <string name="onboarding_settings_desc">SyMorphe को अनुकूलित करें: दिखावट, उन्नत विकल्प और सिस्टम उपकरण।</string>
+     <string name="onboarding_sources_patches_desc">इस स्रोत से उपलब्ध सभी पैच देखने के लिए टैप करें।</string>
+     <string name="onboarding_sources_version_desc">इस स्रोत के लिए पूर्ण चेंजलॉग देखने के लिए संस्करण पर टैप करें।</string>
+     <string name="onboarding_sources_apps_desc">इस स्रोत द्वारा पैच किए गए ऐप्स देखने और चुनने के लिए टैप करें कि किनके लिए यह पैच देता है</string>
+@@ -1657,9 +1657,12 @@
+     <string name="onboarding_system_file_picker_desc">जब APK या कीस्टोर का चयन करते हैं तो सिस्टम पिकर के बजाय अंतर्निहित फ़ाइल ब्राउज़र का उपयोग करने के लिए सक्षम करें।</string>
+     <!-- Tour prompt dialog shown after first successful patch install -->
+     <string name="tour_prompt_title">त्वरित सुविधा दौरा</string>
+-    <string name="tour_prompt_desc">क्या आप Morphe की मुख्य विशेषताओं का त्वरित दौरा करना चाहेंगे?</string>
++    <string name="tour_prompt_desc">क्या आप SyMorphe की मुख्य विशेषताओं का त्वरित दौरा करना चाहेंगे?</string>
+     <!-- Label of a footer button beside "Skip". Keep it short, a longer one moves the buttons onto two rows -->
+     <string name="tour_prompt_confirm">मुझे दिखाओ</string>
+     <string name="onboarding_restart_title">सुविधा दौरा</string>
+-    <string name="onboarding_restart_desc">मुख्य सुविधाओं का निर्देशित परिचय</string>
++    <string name="onboarding_restart_desc">SyMorphe की प्रमुख विशेषताओं का निर्देशित दौरा करें।</string>
++    <string name="settings_appearance_patch_list">पैच सूची</string>
++    <string name="settings_appearance_patch_categories">श्रेणी के अनुसार समूहित करें</string>
++    <string name="settings_appearance_patch_categories_description">स्रोत द्वारा घोषित श्रेणियों के अनुसार पैच सूचियों को अनुभागों में विभाजित करें, और जो स्रोत कोई श्रेणी घोषित नहीं करते, उन्हें सादा सूची के रूप में छोड़ दें।</string>
+ </resources>
