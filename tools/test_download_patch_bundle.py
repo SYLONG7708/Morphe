@@ -35,6 +35,9 @@ class PatchDownloadTest(unittest.TestCase):
         self.addCleanup(factory.stop)
 
     def error(self, status):
+        if status == 618:
+            return urllib.error.HTTPError("https://release-assets.githubusercontent.com/asset",
+                                          status, "jwt:jwt-not-provided", {}, None)
         return urllib.error.HTTPError(self.asset["browser_download_url"], status, "unavailable", {}, None)
 
     def assert_retained(self):
@@ -50,8 +53,8 @@ class PatchDownloadTest(unittest.TestCase):
         self.assertEqual(self.asset["browser_download_url"], request.full_url)
         self.assertEqual([self.output], list(self.output.parent.iterdir()))
 
-    def test_gateway_failure_uses_the_same_assets_api_endpoint(self):
-        for status in (429, 500, 502, 503, 504):
+    def test_gateway_or_redirect_failure_uses_the_same_assets_api_endpoint(self):
+        for status in (429, 500, 502, 503, 504, 618):
             with self.subTest(status=status):
                 self.opener.reset_mock()
                 self.opener.open.side_effect = [self.error(status), io.BytesIO(self.data)]
@@ -81,6 +84,7 @@ class PatchDownloadTest(unittest.TestCase):
 
     def test_client_authentication_and_tls_errors_do_not_fallback(self):
         for error in (self.error(401), self.error(403), self.error(404),
+                      urllib.error.HTTPError(self.asset["browser_download_url"], 618, "unknown", {}, None),
                       urllib.error.URLError(ssl.SSLCertVerificationError())):
             with self.subTest(error=str(error)):
                 self.opener.reset_mock()
@@ -102,22 +106,27 @@ class PatchDownloadTest(unittest.TestCase):
                 self.assert_retained()
 
     def test_api_hash_failure_also_keeps_the_last_usable_file(self):
-        self.opener.open.side_effect = [self.error(504), io.BytesIO(b"x" * len(self.data))]
-        with self.assertRaisesRegex(ValueError, "hash mismatch"):
-            downloader.download(self.release, self.output)
-        self.assertEqual(2, self.opener.open.call_count)
-        self.assert_retained()
+        for status in (504, 618):
+            with self.subTest(status=status):
+                self.opener.reset_mock()
+                self.opener.open.side_effect = [self.error(status), io.BytesIO(b"x" * len(self.data))]
+                with self.assertRaisesRegex(ValueError, "hash mismatch"):
+                    downloader.download(self.release, self.output)
+                self.assertEqual(2, self.opener.open.call_count)
+                self.assert_retained()
 
     def test_failed_api_transfer_propagates_failure_and_cleans_up(self):
-        for status in (403, 504):
+        for status in (401, 403, 404, 504, 618):
             with self.subTest(status=status):
                 self.opener.reset_mock()
                 self.opener.open.side_effect = [self.error(504), self.error(status)]
                 with self.assertRaises(urllib.error.HTTPError) as raised:
                     downloader.download(self.release, self.output)
                 self.assertEqual(status, raised.exception.code)
-                self.assertEqual(status == 504,
-                                 retryable("".join(traceback.format_exception(raised.exception))))
+                message = "".join(traceback.format_exception(raised.exception))
+                self.assertEqual(status in (504, 618), retryable(message))
+                # A real urllib traceback includes the timeout argument even on auth failures.
+                self.assertEqual(status in (504, 618), retryable("opener.open(request, timeout=90)\n" + message))
                 self.assertEqual(2, self.opener.open.call_count)
                 self.assert_retained()
 

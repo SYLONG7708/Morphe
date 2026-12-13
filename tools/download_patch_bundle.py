@@ -39,6 +39,9 @@ def patch_asset(release: dict) -> dict:
 
 def transient(error: Exception) -> bool:
     if isinstance(error, urllib.error.HTTPError):
+        # A missing JWT on GitHub's asset redirect needs a fresh redirect for the same asset.
+        if error.code == 618:
+            return error.reason == "jwt:jwt-not-provided"
         return error.code in {429, 500, 502, 503, 504}
     if isinstance(error, urllib.error.URLError):
         error = error.reason
