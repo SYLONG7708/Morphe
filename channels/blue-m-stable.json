@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "channel": "blue-m-stable",
-  "sequence": 2026100939,
-  "published_at": "2026-12-14T16:22:29.266713+00:00",
+  "sequence": 2026100940,
+  "published_at": "2026-12-15T10:30:40.242144+00:00",
   "upstream": {
     "policy": "morphe-recommended-stable",
     "patches_version": "2.6.0",
@@ -15,10 +15,10 @@
   "packages": [
     {
       "package": "app.morphe.android.youtube",
-      "version_code": 2026100939,
+      "version_code": 2026100940,
       "version_name": "21.23.492",
       "size": 211495740,
-      "sha256": "3471879fe808e19fe20e34a1404574b6e01a2a46855a76dec01025c261eb32ea",
+      "sha256": "d55dd495efb0ee3751f873a8847ba7a0747550870f89700c6a767296344c1d6c",
       "abis": [
         "arm64-v8a",
         "armeabi-v7a",
@@ -27,14 +27,14 @@
       ],
       "min_sdk": 28,
       "signer_sha256": "7cee829c140e3ba32767e541e98d99a87214b80c7b3095692549131a2d6ebf02",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100939/BlueM-21.23.492-2026100939.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100940/BlueM-21.23.492-2026100940.apk"
     },
     {
       "package": "app.revanced.android.gms",
-      "version_code": 255070337,
-      "version_name": "7.6.1",
-      "size": 113696359,
-      "sha256": "a6a9a270d5d02443665b270939043ecc0c6052d703993831071e033d23b1b1dc",
+      "version_code": 255070343,
+      "version_name": "7.6.2",
+      "size": 113704551,
+      "sha256": "98a720b1cea6e1b507b2de634627be574993c3b92ec13bcaa411346678ea73a6",
       "abis": [
         "arm64-v8a",
         "armeabi-v7a",
@@ -43,13 +43,13 @@
       ],
       "min_sdk": 21,
       "signer_sha256": "0b6c9515afb195fac59601696ba0a7907a0b217ccf720b43148427ccf64343e7",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100939/MicroG-7.6.1.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100940/MicroG-7.6.2.apk"
     }
   ],
   "client": {
     "revision": 12,
-    "fingerprint": "b728d9ff218c183c64f746c82d73441ad486adf70dbd11ceca1636d5b0dda0fc",
-    "source_commit": "022e5b4baf5b26ca37a1dcfc6e5dafdaafe749a0"
+    "fingerprint": "067a39656dfe8fb5b71b206d62e4b283c894f85c97c572777fe8cab31ed87797",
+    "source_commit": "a59a0ddc034283e159956c4c59011ec93b1f3c50"
   },
   "playback": {
     "schema": 1,
