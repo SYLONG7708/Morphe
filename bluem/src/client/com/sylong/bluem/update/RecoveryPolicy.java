@@ -9,7 +9,7 @@ public final class RecoveryPolicy {
     private String video = "";
     private long position = -1, stalledSince = -1, graceUntil, lastSwitch, healthySince = -1, retryAt;
     private int attempts;
-    private boolean exhaustedReported, wasOffline;
+    private boolean exhaustedReported, wasOffline, waitingForProgress;
 
     public Action sample(long now, String id, long time, boolean eligible, boolean online,
                          boolean paused, boolean loading, boolean error, long timeout) {
@@ -24,13 +24,13 @@ public final class RecoveryPolicy {
         }
         if (!eligible || !online || paused || id.isEmpty() || time < 0) {
             if (!id.isEmpty() && time >= 0) position = time;
-            stalledSince = -1; healthySince = -1;
+            stalledSince = -1; healthySince = -1; waitingForProgress = false;
             return Action.NONE;
         }
         long delta = time - position;
         // Explicit errors must not be hidden by stale controller positions.
         if (!error && Math.abs(delta) >= 250) {
-            position = time; stalledSince = -1;
+            position = time; stalledSince = -1; waitingForProgress = false;
             if (!loading && delta > 0 && delta < 5000) {
                 if (healthySince < 0) healthySince = now;
                 if (now - healthySince >= 90000) resetEpisode();
@@ -38,7 +38,11 @@ public final class RecoveryPolicy {
             if (loading || delta < 0 || delta >= 5000) graceUntil = Math.max(graceUntil, now + timeout);
             return Action.NONE;
         }
-        if (!loading && !error) { stalledSince = -1; return Action.NONE; }
+        // A short PLAYING pulse between BUFFERING events is not proof of movement.
+        // Keep the first buffering observation until the position actually advances,
+        // a seek occurs, or the user leaves/pauses this video.
+        if (loading) waitingForProgress = true;
+        if (!waitingForProgress && !error) { stalledSince = -1; return Action.NONE; }
         healthySince = -1;
         if (retryAt > 0 && now < retryAt) return Action.NONE;
         if (retryAt > 0) { resetEpisode(); stalledSince = now; }
@@ -53,6 +57,7 @@ public final class RecoveryPolicy {
             return Action.EXHAUSTED;
         }
         Action action = attempts++ == 0 ? Action.REFRESH : Action.SWITCH;
+        waitingForProgress = false;
         recoveries.addLast(now);
         lastSwitch = now;
         graceUntil = now + 8000;
@@ -60,7 +65,7 @@ public final class RecoveryPolicy {
         return action;
     }
     private void resetEpisode() {
-        attempts = 0; exhaustedReported = false; retryAt = 0; healthySince = -1;
+        attempts = 0; exhaustedReported = false; retryAt = 0; healthySince = -1; waitingForProgress = false;
     }
     public int attempts() { return attempts; }
     public long lastSwitch() { return lastSwitch; }

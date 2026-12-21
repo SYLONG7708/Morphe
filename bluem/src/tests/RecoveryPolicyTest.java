@@ -55,6 +55,28 @@ public final class RecoveryPolicyTest {
         p = new RecoveryPolicy();error(p,0,0,false);error(p,100000,0,false);
         expect(error(p,101000,0,true)==RecoveryPolicy.Action.NONE,"network return debounce");
         expect(error(p,103000,0,true)==RecoveryPolicy.Action.REFRESH,"network return resumes pending playback");
+        // UIS7870 bench trace, 59.993 s position with intermittent PLAYING and BUFFERING.
+        p = new RecoveryPolicy();
+        for (int t=0; t<60000; t+=1000) s(p,t,t,true,false,false);
+        long[] sampleMs = {0,2400,4900,7300,9700,12200,14600,17100,19500,21900,24400,26900,29500};
+        int[] media = {3,6,6,3,3,3,3,3,6,3,3,3,3};
+        long firstRecovery = -1;
+        for (int i=0; i<sampleMs.length; i++) {
+            RecoveryPolicy.Action action = s(p,60000+sampleMs[i],59993,true,false,media[i]==6);
+            if (action != RecoveryPolicy.Action.NONE) { firstRecovery = sampleMs[i]; break; }
+        }
+        expect(firstRecovery==9700, "repeated PLAYING with no movement cannot hide buffering");
+        for (int stop=0;stop<6;stop++) {
+            p=new RecoveryPolicy();
+            for (int t=0;t<=20000;t+=1000) s(p,t,t,true,false,false);
+            s(p,21000,20000,true,false,true);
+            long newPosition = stop==0 ? 20300 : stop==1 ? 10000 : 20000;
+            p.sample(22000,stop==2?"other":"same-video",newPosition,stop!=3,stop!=4,stop==5,false,false,6000);
+            for (int t=23000;t<=45000;t+=1000)
+                expect(p.sample(t,stop==2?"other":"same-video",newPosition,true,true,false,false,false,6000)
+                    ==RecoveryPolicy.Action.NONE,"advance/seek/new video/ineligible/offline/pause must clear buffering");
+        }
+        System.out.println("UIS7870 frozen-position trace and six interruption cases PASS");
         System.out.println("RecoveryPolicyTest: buffering, explicit error, vanished position, long-video recovery, network return, backoff, rolling limit PASS");
     }
     static RecoveryPolicy.Action error(RecoveryPolicy p,long now,long position,boolean online) {

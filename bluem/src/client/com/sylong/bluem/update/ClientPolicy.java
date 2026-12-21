@@ -22,6 +22,12 @@ public final class ClientPolicy {
         return result;
     }
 
+    /** A source written by our own previous startup is not proof that it played successfully.
+     * Preserve an explicit change; otherwise let the signed order and runtime capabilities decide. */
+    public static String preferred(String reported, String lastManaged, String explicit) {
+        if (!lastManaged.isEmpty() && !lastManaged.equals(reported)) return reported;
+        return explicit;
+    }
     public static String choose(List<String> compatible, String healthy, String selected,
             Map<String, Long> blockedUntil, long now) {
         List<String> candidates = new ArrayList<>();

@@ -9,6 +9,10 @@ public final class ClientPolicyTest {
         List<String> legacy = Arrays.asList("TV_SABR", "ANDROID_CREATOR", "TV_SIMPLY");
         List<String> old = ClientPolicy.compatible(legacy, available, js, false);
         check(old.equals(Arrays.asList("VISIONOS_1_02", "ANDROID_CREATOR")), "WebView 87 must never prefer or fallback to JS clients");
+        check(ClientPolicy.preferred("VISIONOS_1_02", "VISIONOS_1_02", "").isEmpty(), "managed preference cannot override signed order");
+        check(ClientPolicy.preferred("ANDROID_CREATOR", "VISIONOS_1_02", "").equals("ANDROID_CREATOR"), "manual preference retained");
+        check(ClientPolicy.preferred("TV_SIMPLY", "TV_SIMPLY", "ANDROID_CREATOR").equals("ANDROID_CREATOR"), "explicit preference survives managed fallback");
+        check(ClientPolicy.preferred("VISIONOS_1_02", "", "").isEmpty(), "first launch uses compatible signed defaults");
         Map<String,Long> failures = new HashMap<>();
         check("VISIONOS_1_02".equals(ClientPolicy.choose(old, "TV_SABR", "TV_SIMPLY", failures, 10)), "stale healthy and user defaults cannot override capability");
         check("ANDROID_CREATOR".equals(ClientPolicy.choose(old, "ANDROID_CREATOR", "TV_SIMPLY", failures, 10)), "actual healthy fallback is remembered across cold starts");

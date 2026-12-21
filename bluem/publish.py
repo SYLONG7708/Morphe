@@ -80,7 +80,7 @@ def prepare(local=False):
         manifest = {'schema':1, 'channel':'blue-m-stable', 'sequence':plan['code'],
             'published_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),
             'upstream':plan['selection'], 'packages':packages,
-            'client':{'revision':14,'fingerprint':plan['fingerprint'],'source_commit':plan['source_commit']},
+            'client':{'revision':15,'fingerprint':plan['fingerprint'],'source_commit':plan['source_commit']},
             'playback':PLAYBACK_POLICY}
         write(READY/'blue-m-stable.json', manifest)
         # Compile only our small standard-library signer in the secret-bearing job.
@@ -117,7 +117,8 @@ YouTube {plan['selection']['youtube_version']} / Morphe patches {plan['selection
 - 每次開啟都查核簽署頻道。下載顯示速度和進度，暫停後可續傳。允許安裝來源後，閒置時自動帶出系統確認。
 - 支援的系統安裝器會獨立顯示換版進度及「開啟」，避免藍色 M 被 Android 替換時連帶關閉進度畫面。取消後保留已驗證的安裝檔，不連續彈窗。
 - 更新清單與簽章以單一檔案傳送，避免發布時不同快取取得不同版本。更新已安裝的 MicroG 也由支援的系統安裝器顯示進度，完成後請選「完成」。
-- 後續藍色 M 更新須包含修訂 14 以上，保留前景安裝、TLS 與安裝恢復。
+- 修正緩衝圖示反覆出現、影片卻沒有前進時未啟動恢復的問題。暫停、切換影片與離線時不會強迫播放。
+- 後續藍色 M 更新須包含修訂 15 以上，保留前景安裝、TLS 與安裝恢復。
 
 保留既有播放錯誤恢復。Android 首次安裝來源授權及必要的系統安裝確認仍須操作；系統替換套件時可能關閉 App，完成後可重新開啟。
 相容 Android 9 以上及四種 ABI；實際設備驗收範圍請參照交付紀錄。

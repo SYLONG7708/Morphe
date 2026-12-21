@@ -116,7 +116,12 @@ public final class PlaybackRecovery {
         for (String name : ALLOWED) blocked.put(name, prefs.getLong("client_failed_until_" + name, 0));
         String selected = "";
         try { selected = String.valueOf(call(SHARED, "getPreferredClient")); } catch (Exception ignored) {}
-        return ClientPolicy.choose(order(), prefs.getString("healthy_client", ""), selected, blocked, System.currentTimeMillis());
+        String last = prefs.getString("active_client", "");
+        String explicit = ClientPolicy.preferred(selected, last, prefs.getString("manual_client", ""));
+        if (!explicit.isEmpty() && ALLOWED.contains(explicit) && !explicit.equals(prefs.getString("manual_client", "")))
+            prefs.edit().putString("manual_client", explicit).apply();
+        String healthy = prefs.getString("healthy_client_long", "");
+        return ClientPolicy.choose(order(), explicit, healthy, blocked, System.currentTimeMillis());
     }
     private static void applyClient(String name) throws Exception {
         if (!order().contains(name)) throw new IllegalArgumentException("Client cannot execute on this device");
@@ -359,7 +364,7 @@ public final class PlaybackRecovery {
         boolean paused = PlaybackSignals.paused(state, mediaCode, errorVisible || stateError);
         boolean regular = type.startsWith("WATCH_WHILE_") && !type.contains("DISMISSED")
             && !(Boolean) call(VIDEO, "lastVideoIdIsShort");
-        boolean spinner = a != null && loading(a);
+        boolean spinner = a != null && (loading(a) || mediaCode == PlaybackState.STATE_BUFFERING);
         if (position < 0 || (error && position == 0)) {
             if (media != null && media.getPosition() > 0) position = media.getPosition();
             else position = PlaybackSignals.resumePosition(position, id.equals(currentVideo) ? lastGoodPosition : 0, error);
@@ -386,9 +391,9 @@ public final class PlaybackRecovery {
         String actual = progressing && !spinner && !paused && !error && !blocked && regular ? actualClient() : "";
         if (actual.isEmpty() || !actual.equals(observedClient)) {
             observedClient = actual; observedSince = now;
-        } else if (now - observedSince >= 15000 && (!actual.equals(prefs.getString("healthy_client", ""))
+        } else if (now - observedSince >= 90000 && (!actual.equals(prefs.getString("healthy_client_long", ""))
                 || !actual.equals(chosen) || !"healthy".equals(prefs.getString("recovery_status", "")))) {
-            prefs.edit().putString("healthy_client", actual).putLong("client_failed_until_" + actual, 0)
+            prefs.edit().putString("healthy_client", actual).putString("healthy_client_long", actual).putLong("client_failed_until_" + actual, 0)
                 .putString("recovery_status", "healthy").apply();
             tried.clear(); applyClient(actual);
             Log.i(TAG, "HEALTHY_SOURCE_CONFIRMED " + actual + " progress_ms=" + (now - observedSince));
@@ -428,6 +433,7 @@ public final class PlaybackRecovery {
             Log.w(TAG, "RECOVERY_LIMIT_REACHED");
             return;
         }
+        if ("none".equals(reason)) reason = "buffering_without_progress";
         String next = chosen;
         if (action == RecoveryPolicy.Action.REFRESH) tried.clear();
         else {
