@@ -1,0 +1,11 @@
+--- a/app/src/main/java/app/morphe/manager/domain/bundles/PatchBundleSource.kt
++++ b/app/src/main/java/app/morphe/manager/domain/bundles/PatchBundleSource.kt
+@@ -190,7 +190,7 @@
+      * @throws SecurityException If the signature does not match the content of [file].
+      * @throws PatchBundleSignerChangedException If [file] is not signed by the expected key.
+      */
+-    private fun requireTrustedSigner(file: File, context: String, publishedKey: String? = null): String? {
++    protected fun requireTrustedSigner(file: File, context: String, publishedKey: String? = null): String? {
+         // Also catches a page served in place of the bundle, and deletes what is not one
+         file.requireCompleteZip(context)
+         val signer = PatchBundleSignature.verify(file)

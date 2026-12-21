@@ -3142,6 +3142,143 @@
       "requires": [
         "manager-2.11.0-libs-versions"
       ]
+    },
+    {
+      "id": "manager-2.12.0-androidmanifest",
+      "path": "app/src/main/AndroidManifest.xml",
+      "inputs": {
+        "base": "1bf1929fa7d9a2078b9b9c2931baa2bb3b489710e252a8c4d29b36f38a9fd532",
+        "local": "f2e4633f386dfc8131bba8befc3695f99602884af053f2d915a793643de4d0be",
+        "upstream": "45619f0c33d9ba84aaaed3e34ab98328b0d20a58c56a10feffa577e56b59908b"
+      },
+      "patch": "config/upstream-resolutions/manager-2.12.0-androidmanifest.patch",
+      "patch_sha256": "62a01f17ff19f73f5b8ba1f613b2380da0732f4bf0e0e6d8525b8ebfaa91e566",
+      "result_sha256": "f6c58c511047f176e8e3a6bb0efd3512f95e6459aecb682fb84f2dc0d7eb9726",
+      "patch_base": "local",
+      "requires": [
+        "manager-2.12.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.12.0-managerapplication",
+      "path": "app/src/main/java/app/morphe/manager/ManagerApplication.kt",
+      "inputs": {
+        "base": "af8e5629e92c7559946e319d7f25250daae5645aee57c2c90eb59aa8be8c1945",
+        "local": "60d9a363dd10ba857b2d442437f3ac9a21d5a4c171788c8afb5a5b4cd2d3b914",
+        "upstream": "a7be2675d0c44443087f3504a66700ce8631f97c519fd87a455bb6b12df44662"
+      },
+      "patch": "config/upstream-resolutions/manager-2.12.0-managerapplication.patch",
+      "patch_sha256": "1a44578df974e6ac7eed43ce0e37544fc3ca94b8d11451655caf0749ef2e6a2e",
+      "result_sha256": "725083dd3ab06a80ad28fe12ad4720057fe33686775b0a804f32fc0e5c9ea293",
+      "patch_base": "local",
+      "requires": [
+        "manager-2.12.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.12.0-remotepatchbundle",
+      "path": "app/src/main/java/app/morphe/manager/domain/bundles/RemotePatchBundle.kt",
+      "inputs": {
+        "base": "3388808f5733b3092e78b88a40bcb1401dafac2f17f1c9058f035d7cc5be2a6f",
+        "local": "b69663e1f90805481731a1a48481624ddbc316b6e02b1e220116d40f3e2ef5f2",
+        "upstream": "31229907e20f959fb6dd2b7fc206c8a3fa9cfa35be038f1c32b8d441634a166d"
+      },
+      "patch": "config/upstream-resolutions/manager-2.12.0-remotepatchbundle.patch",
+      "patch_sha256": "264d2f3882fe10573f5fb6412d0d6afb086c718bc1aa0abf507b9e2824addfe2",
+      "result_sha256": "abe1fd63bbed455ac8c3f73e5de5edf0a9cacd275829adba54ce7aa36a2f549a",
+      "patch_base": "local",
+      "requires": [
+        "manager-2.12.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.12.0-patchbundle",
+      "path": "app/src/main/java/app/morphe/manager/patcher/patch/PatchBundle.kt",
+      "inputs": {
+        "base": "fe0074855852c17893f02fa358c78f285b6672cce3aedb5fced4467ef1c17c09",
+        "local": "e4e5ee5838cab8c0cbd515df15ef36c861525af360efb1cf261abe574fec0624",
+        "upstream": "ca63d71bdcef939488fb4dc7da1baadbee62e9fde4b02330bda9cc66b4d6c70b"
+      },
+      "patch": "config/upstream-resolutions/manager-2.12.0-patchbundle.patch",
+      "patch_sha256": "846616c7fc5887a22f769a2f38fcce332e299361149c0ab0fe653fd8d8291e5c",
+      "result_sha256": "519284ef166441ac3af9177dfc6d5cc90bad0e9e5e0e0631f64a62febba5c94f",
+      "patch_base": "local",
+      "requires": [
+        "manager-2.12.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.12.0-libs-versions",
+      "path": "gradle/libs.versions.toml",
+      "inputs": {
+        "base": "8dba27f48e90d27d9b3fcfa789115981329c60b3dd1a802da2b0323441aab358",
+        "local": "1bde1a30c698545ffd78877c1b0d6d5383f5edee49ac9c9c5f8c18d90161ea67",
+        "upstream": "0e292b054afebc377b134cc4e0dcaaacb2775c6664c7bf19be75b16f0fcb79f7"
+      },
+      "patch": "config/upstream-resolutions/manager-2.12.0-libs-versions.patch",
+      "patch_sha256": "f391a83353c02cfc401218b1ab406887e89f384afa11c979abcf5c926289d281",
+      "result_sha256": "3e2c8458434d609a44bb8bfbe2868e682f5c9d614485a2e7572c12b3c7ecd4c4",
+      "patch_base": "upstream",
+      "requires": [
+        "manager-2.12.0-androidmanifest",
+        "manager-2.12.0-managerapplication",
+        "manager-2.12.0-remotepatchbundle",
+        "manager-2.12.0-patchbundle",
+        "manager-2.12.0-patchbundlesource",
+        "manager-2.12.0-patchflow",
+        "manager-2.12.0-themes"
+      ]
+    },
+    {
+      "id": "manager-2.12.0-patchbundlesource",
+      "path": "app/src/main/java/app/morphe/manager/domain/bundles/PatchBundleSource.kt",
+      "inputs": {
+        "base": "f0137c2962a6f7748fcdcb242ec9300de4e51c081c6768db96871c6305d17f8a",
+        "local": "f0137c2962a6f7748fcdcb242ec9300de4e51c081c6768db96871c6305d17f8a",
+        "upstream": "18b6acad05566fb33da925c96da671af1e76ab6abab9dadee6db5409a00ee9e1",
+        "merged": "18b6acad05566fb33da925c96da671af1e76ab6abab9dadee6db5409a00ee9e1"
+      },
+      "patch": "config/upstream-resolutions/manager-2.12.0-patchbundlesource.patch",
+      "patch_sha256": "2ba426ccc3958323b802f219debf1b7fa643c6a462ab081a40807c77bac8c4ef",
+      "result_sha256": "9552da21563c2c500e9c04590c2d6f2d51f843dcd195851bb95ce5cb3d76209e",
+      "patch_base": "merged",
+      "requires": [
+        "manager-2.12.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.12.0-patchflow",
+      "path": "app/src/main/java/app/morphe/manager/ui/viewmodel/PatchFlow.kt",
+      "inputs": {
+        "base": "438e0c3e0f6b779cf0e2aca5684b002a2ff33578c353536ec754301c57f2bf87",
+        "local": "e454b4ca99a12d7511809d1e63d56206e1439ba35fb5d5bb14e36393cf33663e",
+        "upstream": "a48e6c9a629181d507b1f9ffbd22686432393e76ef506eb324091e70af5709c1",
+        "merged": "78b923060e93b051b270b32545969b1745ea682c31dd56c883c066d120457d3f"
+      },
+      "patch": "config/upstream-resolutions/manager-2.12.0-patchflow.patch",
+      "patch_sha256": "cdbc3f704f53c80f0466e953fb455aadc68f5000fc7e344eb89ec295f8f404bc",
+      "result_sha256": "1af02fff2dbb4bdd0dee54e2755dcd6f8cbf6b33277a1b184902d65417d95289",
+      "patch_base": "merged",
+      "requires": [
+        "manager-2.12.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.12.0-themes",
+      "path": "app/src/main/res/values/themes.xml",
+      "inputs": {
+        "base": "3e6ad818f3aba7f7baf842ec66de8b597a73b2c2121fb9e247a8898b7afc68ed",
+        "local": "b722348ca7f2c50fa157f5f8db0fe610c99358ec576aeaf3afdf77fbb83a471f",
+        "upstream": "e3f15d414876d0307b4b25efb0e2fa40ed3522002d775259174e9a7615a1f8d2",
+        "merged": "c1150629f0d72dd8662f5c9c00e78c373de8304078da94448f6c9b742f49c8e0"
+      },
+      "patch": "config/upstream-resolutions/manager-2.12.0-themes.patch",
+      "patch_sha256": "1d3f472b94a690303d52603b988c547283783e372996d8646cba3b389d7076ea",
+      "result_sha256": "83001011f27e3f23e5d7ed866cb7e5aefb4c546c96d2f2615935b3e2d0dcec58",
+      "patch_base": "merged",
+      "requires": [
+        "manager-2.12.0-libs-versions"
+      ]
     }
   ]
 }

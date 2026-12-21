@@ -1,0 +1,12 @@
+--- a/app/src/main/res/values/themes.xml
++++ b/app/src/main/res/values/themes.xml
+@@ -7,6 +7,9 @@
+         <item name="android:windowNoTitle">true</item>
+     </style>
+ 
++    <!-- Both system splash variants inherit this channel's launcher artwork. -->
++    <style name="Theme.MorpheManager" parent="Theme.AutoPatchHub" />
++
+     <!-- Splash of the pure black theme, handed to the system for the launches after it is
+          turned on. Only the dark variant differs -->
+     <style name="Theme.MorpheManager.PureBlack" />
