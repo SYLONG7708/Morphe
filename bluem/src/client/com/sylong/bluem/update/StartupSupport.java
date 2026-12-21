@@ -18,7 +18,7 @@ public final class StartupSupport {
     static void ensureService(Activity activity) {
         if (!(activity instanceof SetupActivity) && !hasService(activity)) {
             Log.i("BlueMUpdates", "FIRST_INSTALL_SERVICE_SETUP");
-            activity.startActivity(new Intent(activity, SetupActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            activity.startActivity(new Intent(activity, SetupActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
         }
     }
     static void openAppSettings(Activity activity) {

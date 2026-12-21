@@ -16,7 +16,7 @@ public final class CheckUpdateContract {
     "openGmsCoreDisableBatteryOptimizationsIntent","Lcom/sylong/bluem/update/StartupSupport;->openBatterySettings");
   int checked=0,mainHooks=0,tlsHooks=0,pipProviders=0;boolean setup=false,liveClass=false;
   int sourceIntents=0,sourceDecisions=0,manualSettingsCallbacks=0,sessionCommits=0;
-  int entryFlagsReplaced=0,entryFlagsMasked=0;
+  int entryFlagsReplaced=0,entryFlagsMasked=0,systemHandoffs=0,foregroundCallbacks=0;
   try(ZipFile zip=new ZipFile(args[0])){
    PipDefaults.verifyResources(zip);
    DarkThemeDefaults.verify(zip);
@@ -58,6 +58,8 @@ public final class CheckUpdateContract {
         }
         if(ref instanceof MethodReference){
          MethodReference called=(MethodReference)ref;
+         if(called.getDefiningClass().equals("Lcom/sylong/bluem/update/SystemInstaller;")&&called.getName().equals("selfUpdate"))systemHandoffs++;
+         if(called.getDefiningClass().equals(c.getType())&&called.getName().equals("presentConfirmation"))foregroundCallbacks++;
          require(!called.getDefiningClass().equals("Landroid/app/ProgressDialog;"),
            "Update progress must stay inside the lifecycle-bound update center");
          if(called.getDefiningClass().equals("Lcom/sylong/bluem/update/UpdatePolicy;")&&called.getName().equals("installSourceAction")){
@@ -110,7 +112,7 @@ public final class CheckUpdateContract {
      ResXmlAttribute capability=element.searchAttributeByResourceId(android.R.attr.supportsPictureInPicture);
      manualPip=capability!=null&&capability.getDataAsBoolean();
     }
-    if("com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(n))revision="12".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
+    if("com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(n))revision="13".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.LIVE_BRIDGE".equals(n))liveMetadata="1".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.live.LiveResolveService".equals(n)){
      liveServices++;require(element.searchAttributeByResourceId(android.R.attr.exported).getData()!=0,"Partner service must support explicit binding");
@@ -132,6 +134,7 @@ public final class CheckUpdateContract {
    require(revision&&setupManifest&&setup&&checked==3&&mainHooks==1&&tlsHooks==2,"Incomplete startup/update/TLS contract");
    require(sourceIntents==1&&sourceDecisions==1&&manualSettingsCallbacks==1,
      "Missing explicit install-source permission gate in packaged updater");
+   require(systemHandoffs==1&&foregroundCallbacks>0,"Missing foreground confirmation or independent self-install flow");
    require(sessionCommits==1,"PackageInstaller must commit each new session from a single call site");
    require(entryManifest&&launchRoutes>0,"Packaged launcher does not route to first-time setup");
    require(entryFlagsReplaced==1&&entryFlagsMasked==1,"Launcher handoff must keep only URI access flags");

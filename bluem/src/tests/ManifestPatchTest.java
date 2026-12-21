@@ -98,14 +98,15 @@ public final class ManifestPatchTest {
         ResXmlElement setup = find(app, "activity", "com.sylong.bluem.update.SetupActivity");
         typed(setup, android.R.attr.exported, android.util.TypedValue.TYPE_INT_BOOLEAN, 0);
         typed(setup, android.R.attr.theme, android.util.TypedValue.TYPE_REFERENCE, android.R.style.Theme_Material_NoActionBar);
-        string(setup, android.R.attr.taskAffinity, "app.morphe.android.youtube.bluem.setup");
+        require(setup.searchAttributeByResourceId(android.R.attr.taskAffinity) == null,
+                "The center must share the player task");
         ResXmlElement provider = find(app, "provider", "com.sylong.bluem.update.UpdateProvider");
         typed(provider, android.R.attr.exported, android.util.TypedValue.TYPE_INT_BOOLEAN, 0);
         typed(provider, android.R.attr.grantUriPermissions, android.util.TypedValue.TYPE_INT_BOOLEAN, -1);
         string(provider, android.R.attr.authorities, "app.morphe.android.youtube.bluem.updates");
         typed(find(app, "receiver", "com.sylong.bluem.update.InstallResultReceiver"), android.R.attr.exported,
                 android.util.TypedValue.TYPE_INT_BOOLEAN, 0);
-        string(find(app, "meta-data", "com.sylong.bluem.UPDATE_CLIENT_REVISION"), android.R.attr.value, "12");
+        string(find(app, "meta-data", "com.sylong.bluem.UPDATE_CLIENT_REVISION"), android.R.attr.value, "13");
         string(find(app, "meta-data", "com.sylong.bluem.LIVE_BRIDGE"), android.R.attr.value, "1");
         typed(find(app, "service", "com.sylong.bluem.live.LiveResolveService"), android.R.attr.exported,
                 android.util.TypedValue.TYPE_INT_BOOLEAN, -1);
@@ -115,6 +116,8 @@ public final class ManifestPatchTest {
                 partners.add(((ResXmlElement) packages.next()).searchAttributeByResourceId(android.R.attr.name).getDataAsString());
             }
         }
+        require(partners.remove("com.android.packageinstaller") && partners.remove("com.google.android.packageinstaller"),
+                "OS APK installer visibility missing");
         require(partners.equals(qa ? Set.of("tw.com.sylong.tvcar", "tw.com.sylong.tvcar.direct")
                 : Set.of("tw.com.sylong.tvcar")), "Partner visibility boundary changed");
         ResXmlElement receiver = find(app, "receiver", "com.sylong.bluem.update.QaReceiver");

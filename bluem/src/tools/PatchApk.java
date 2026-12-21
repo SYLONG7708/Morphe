@@ -92,7 +92,12 @@ public final class PatchApk {
         ResXmlElement setup = app.newElement("activity");
         setup.getOrCreateAndroidAttribute("name", android.R.attr.name).setDataAsString("com.sylong.bluem.update.SetupActivity");
         setup.getOrCreateAndroidAttribute("exported", android.R.attr.exported).setValueAsBoolean(false);
-        setup.getOrCreateAndroidAttribute("taskAffinity", android.R.attr.taskAffinity).setDataAsString("app.morphe.android.youtube.bluem.setup");
+        // Keep the center above the player. Only the system installer owns a separate task.
+        ResXmlElement visibility = manifest.newElement("queries");
+        for (String installer : List.of("com.android.packageinstaller", "com.google.android.packageinstaller")) {
+            visibility.newElement("package").getOrCreateAndroidAttribute("name", android.R.attr.name)
+                    .setDataAsString(installer);
+        }
         setup.getOrCreateAndroidAttribute("theme", android.R.attr.theme).setDataType(android.util.TypedValue.TYPE_REFERENCE);
         setup.getOrCreateAndroidAttribute("theme", android.R.attr.theme).setData(android.R.style.Theme_Material_NoActionBar);
         ResXmlElement provider = app.newElement("provider");
@@ -105,7 +110,7 @@ public final class PatchApk {
         receiver.getOrCreateAndroidAttribute("exported", android.R.attr.exported).setValueAsBoolean(false);
         ResXmlElement meta = app.newElement("meta-data");
         meta.getOrCreateAndroidAttribute("name", android.R.attr.name).setDataAsString("com.sylong.bluem.UPDATE_CLIENT_REVISION");
-        meta.getOrCreateAndroidAttribute("value", android.R.attr.value).setDataAsString("12");
+        meta.getOrCreateAndroidAttribute("value", android.R.attr.value).setDataAsString("13");
         PatchLiveBridgeManifest.apply(m, qa);
         if (qa) {
             ResXmlElement qaReceiver = app.newElement("receiver");

@@ -15,7 +15,7 @@ final class UpdateHomeEntry {
     private Button button;
     private boolean highlighted;
 
-    void update(Activity activity, boolean ready) {
+    void update(Activity activity, String text, boolean ready) {
         View content = activity.getWindow().getDecorView();
         if (!(content instanceof FrameLayout) || PlaybackRecovery.isPlaybackActive()) {
             clear();
@@ -73,9 +73,9 @@ final class UpdateHomeEntry {
             layout.topMargin = y;
             button.setLayoutParams(layout);
         }
+        if (!text.contentEquals(button.getText())) button.setText(text);
         if (highlighted != ready) {
             highlighted = ready;
-            button.setText(ready ? "更新已就緒" : "更新中心");
             button.setTextColor(ready ? SetupActivity.INK : SetupActivity.TEXT);
             GradientDrawable shape = new GradientDrawable();
             shape.setColor(ready ? SetupActivity.ACCENT : 0xff203247);

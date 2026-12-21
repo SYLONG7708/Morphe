@@ -43,7 +43,22 @@ public final class PolicySelfTest {
         check(!UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 9), "preserve exact-artifact update classification and post-install refresh");
         check(!UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 10), "older packages cannot remove the authenticated TV live bridge");
         check(!UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 11), "update cannot remove the launch updater");
-        check(UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 12), "future compatible recovery revision allowed");
+        check(!UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 12), "cannot roll back the foreground handoff");
+        check(UpdatePolicy.preservesRecovery(UpdatePolicy.YOUTUBE, 13), "future compatible recovery revision allowed");
+        for (int mask = 0; mask < 32; mask++) {
+            check(UpdatePolicy.mayPresent((mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0,(mask&16)!=0)
+                    == (mask==3), "foreground/interactive/playback/defer/duplicate gate " + mask);
+        }
+        check(!UpdatePolicy.isCurrentCallback(-1,-1,-1,false), "no unbound callbacks");
+        check(!UpdatePolicy.isCurrentCallback(12,13,-1,true), "stale session ignored");
+        check(UpdatePolicy.isCurrentCallback(12,12,-1,true), "first confirmation accepted");
+        check(!UpdatePolicy.isCurrentCallback(12,12,12,true), "confirmation is never presented twice");
+        check(UpdatePolicy.isCurrentCallback(12,12,12,false), "final status still accepted");
+        check(!UpdatePolicy.lostConfirmation(true,true,false,false,10000), "live pending action is retained");
+        check(!UpdatePolicy.lostConfirmation(true,false,true,false,10000), "active session never abandoned");
+        check(!UpdatePolicy.lostConfirmation(true,false,false,true,10000), "presented session is protected");
+        check(!UpdatePolicy.lostConfirmation(true,false,false,false,100), "callback delivery grace");
+        check(UpdatePolicy.lostConfirmation(true,false,false,false,10000), "dead process before confirmation can recover");
         check(UpdatePolicy.preservesRecovery(UpdatePolicy.MICROG, 0), "MicroG updates remain independent of YouTube recovery revision");
         check(r.items.get(1).compatible(33,new String[]{"arm64-v8a"}), "UIS7870 Android 13 arm64 compatible");
         check(r.items.get(1).compatible(36,new String[]{"x86_64"}), "clean emulator compatible");
@@ -81,10 +96,10 @@ public final class PolicySelfTest {
         UpdatePolicy.Item youtube = r.items.get(1), microg = r.items.get(0);
         String[] arm64 = {"arm64-v8a", "armeabi-v7a"};
         for (int sdk : new int[]{28,29,30,31,32,33,34,35,36}) {
-            check(UpdatePolicy.installedState(youtube,12,youtube.code-1,true,sdk,arm64,null) == UpdatePolicy.InstalledState.UPDATE,
+            check(UpdatePolicy.installedState(youtube,13,youtube.code-1,true,sdk,arm64,null) == UpdatePolicy.InstalledState.UPDATE,
                 "compatible upgrade accepted on API " + sdk);
         }
-        check(UpdatePolicy.installedState(youtube,12,youtube.code,true,33,arm64,youtube.sha256) == UpdatePolicy.InstalledState.CURRENT, "exact artifact current");
+        check(UpdatePolicy.installedState(youtube,13,youtube.code,true,33,arm64,youtube.sha256) == UpdatePolicy.InstalledState.CURRENT, "exact artifact current");
         check(UpdatePolicy.matchesInstalledArtifact(youtube, youtube.code, youtube.versionName, true, youtube.sha256), "installed artifact verified");
         check(!UpdatePolicy.matchesInstalledArtifact(youtube, youtube.code-1, youtube.versionName, true, youtube.sha256), "prior version cannot produce a success receipt");
         check(!UpdatePolicy.matchesInstalledArtifact(youtube, youtube.code, "other", true, youtube.sha256), "unexpected installed name cannot produce a success receipt");
@@ -99,12 +114,12 @@ public final class PolicySelfTest {
             == UpdatePolicy.InstallReadback.MISMATCH, "different SHA-256 at the same build still gets a mismatch");
         check(UpdatePolicy.classifyInstallReadback(youtube, youtube.code + 1, youtube.versionName, false, null)
             == UpdatePolicy.InstallReadback.MISMATCH, "another signer cannot supersede a verified pending download");
-        check(UpdatePolicy.installedState(youtube,12,youtube.code,true,33,arm64,"different") == UpdatePolicy.InstalledState.DIFFERENT_BUILD, "same-code distinct APK never reported current");
+        check(UpdatePolicy.installedState(youtube,13,youtube.code,true,33,arm64,"different") == UpdatePolicy.InstalledState.DIFFERENT_BUILD, "same-code distinct APK never reported current");
         check(UpdatePolicy.installedState(youtube,8,youtube.code,true,33,arm64,"different") == UpdatePolicy.InstalledState.HELD_RECOVERY, "public 918 cannot replace repaired 918");
         check(UpdatePolicy.installedState(youtube,8,youtube.code+1,true,33,arm64,null) == UpdatePolicy.InstalledState.LOCAL_NEWER, "newer local repair retained without false current claim");
-        check(UpdatePolicy.installedState(youtube,12,youtube.code-1,false,33,arm64,null) == UpdatePolicy.InstalledState.DIFFERENT_SIGNER, "wrong signer surfaced instead of current");
-        check(UpdatePolicy.installedState(youtube,12,youtube.code-1,true,27,arm64,null) == UpdatePolicy.InstalledState.INCOMPATIBLE, "Android 8 rejected without false current claim");
-        check(UpdatePolicy.installedState(youtube,12,youtube.code-1,true,33,new String[]{"riscv64"},null) == UpdatePolicy.InstalledState.INCOMPATIBLE, "unsupported ABI surfaced");
+        check(UpdatePolicy.installedState(youtube,13,youtube.code-1,false,33,arm64,null) == UpdatePolicy.InstalledState.DIFFERENT_SIGNER, "wrong signer surfaced instead of current");
+        check(UpdatePolicy.installedState(youtube,13,youtube.code-1,true,27,arm64,null) == UpdatePolicy.InstalledState.INCOMPATIBLE, "Android 8 rejected without false current claim");
+        check(UpdatePolicy.installedState(youtube,13,youtube.code-1,true,33,new String[]{"riscv64"},null) == UpdatePolicy.InstalledState.INCOMPATIBLE, "unsupported ABI surfaced");
         check(UpdatePolicy.installedState(microg,8,microg.code-1,true,33,arm64,null) == UpdatePolicy.InstalledState.UPDATE, "MicroG upgrades independently of held YouTube");
         check(UpdatePolicy.installedState(microg,8,0,false,33,arm64,null) == UpdatePolicy.InstalledState.UPDATE, "missing MicroG may install without trusting nonexistent signer");
         byte[] targets = ("{\"version\":\"2.1.0\",\"patches\":[{\"default\":true,\"compatiblePackages\":[{\"packageName\":\"com.google.android.youtube\",\"targets\":[{\"version\":\"21.23.492\",\"minSdk\":28,\"isExperimental\":false},{\"version\":\"21.30.216\",\"minSdk\":29,\"isExperimental\":false}]}]}]}").getBytes(java.nio.charset.StandardCharsets.UTF_8);

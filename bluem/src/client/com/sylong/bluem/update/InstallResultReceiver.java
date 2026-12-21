@@ -15,20 +15,25 @@ public final class InstallResultReceiver extends BroadcastReceiver {
         SharedPreferences p = context.getSharedPreferences("bluem_updates", Context.MODE_PRIVATE);
         int expected = p.getInt("install_session", -1);
         int id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -2);
-        if (id != expected || expected < 0) return;
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        if (!UpdatePolicy.isCurrentCallback(expected, id, p.getInt("confirmation_shown", -1),
+                status == PackageInstaller.STATUS_PENDING_USER_ACTION)) return;
         Log.i("BlueMUpdates", "INSTALL_RESULT session=" + id + " status=" + status);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            pendingAction = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            try { pendingAction = intent.getParcelableExtra(Intent.EXTRA_INTENT); }
+            catch (RuntimeException badIntent) {
+                pendingAction = null;
+                Log.w("BlueMUpdates", "INVALID_SYSTEM_CONFIRMATION");
+            }
             p.edit().putBoolean("install_confirmation_pending", true)
                 .putString("update_status", "system_confirmation_required").commit();
         } else {
             pendingAction = null;
-            p.edit().remove("install_session").remove("installer_launched").remove("install_confirmation_pending")
+            p.edit().remove("confirmation_shown").remove("install_session").remove("installer_launched").remove("install_confirmation_pending")
                 .putInt("install_result", status).putLong("install_result_time", System.currentTimeMillis())
                 .putString("update_status", status == PackageInstaller.STATUS_SUCCESS ? "verifying_installed_apk" : "install_not_completed")
                 .remove("install_retry_after").commit();
         }
-        StandaloneUpdates.requestCheck();
+        StandaloneUpdates.onInstallerResult(id, status);
     }
 }

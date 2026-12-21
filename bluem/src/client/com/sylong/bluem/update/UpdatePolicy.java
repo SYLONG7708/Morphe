@@ -19,7 +19,7 @@ public final class UpdatePolicy {
     public static final int MAX_MANIFEST = 131072;
     public static final int MAX_UPSTREAM = 2 * 1024 * 1024;
     public static final String POLICY = "morphe-recommended-stable";
-    public static final int MIN_RECOVERY_REVISION = 12;
+    public static final int MIN_RECOVERY_REVISION = 13;
     public static boolean preservesRecovery(String pkg, int revision) {
         return MICROG.equals(pkg) || (YOUTUBE.equals(pkg) && revision >= MIN_RECOVERY_REVISION);
     }
@@ -49,6 +49,22 @@ public final class UpdatePolicy {
     public static boolean awaitInstallSession(boolean exists, boolean active, long elapsedMs) {
         long limit = exists ? 3_600_000L : INSTALL_RESULT_GRACE_MS;
         return active || (elapsedMs >= 0 && elapsedMs < limit);
+    }
+
+    /** Open the installer only while a real foreground screen owns the request. */
+    public static boolean mayPresent(boolean resumed, boolean interactive, boolean playing,
+            boolean deferred, boolean alreadyPresented) {
+        return resumed && interactive && !playing && !deferred && !alreadyPresented;
+    }
+
+    public static boolean isCurrentCallback(int expected, int received, int shown, boolean pending) {
+        return expected >= 0 && received == expected && (!pending || received != shown);
+    }
+
+    /** An interrupted confirmation can be discarded only before it was ever presented. */
+    public static boolean lostConfirmation(boolean waiting, boolean hasIntent, boolean active,
+            boolean shown, long elapsed) {
+        return waiting && !hasIntent && !active && !shown && elapsed >= 8000;
     }
 
     public enum InstallSourceAction { INSTALL, WAIT, EXPLAIN }

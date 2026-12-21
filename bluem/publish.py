@@ -80,7 +80,7 @@ def prepare(local=False):
         manifest = {'schema':1, 'channel':'blue-m-stable', 'sequence':plan['code'],
             'published_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),
             'upstream':plan['selection'], 'packages':packages,
-            'client':{'revision':12,'fingerprint':plan['fingerprint'],'source_commit':plan['source_commit']},
+            'client':{'revision':13,'fingerprint':plan['fingerprint'],'source_commit':plan['source_commit']},
             'playback':PLAYBACK_POLICY}
         write(READY/'blue-m-stable.json', manifest)
         # Compile only our small standard-library signer in the secret-bearing job.
@@ -114,7 +114,9 @@ YouTube {plan['selection']['youtube_version']} / Morphe patches {plan['selection
 - 修正首頁預載資訊誤判成正在播放、導致更新一直等待的問題；真正播放中仍保護播放。
 - 已驗證 APK 可離線接續安裝；保留帳號與設定，沿用正式簽章。
 - 修正首次設定重新啟動／程序中斷後遺失系統安裝確認的情況，從原系統交易繼續安裝，無須重新下載或等待一小時。
-- 後續藍色 M 更新須包含修訂 12 以上，保留啟動自動更新、TLS 與安裝恢復。
+- 每次開啟都查核簽署頻道。下載顯示速度和進度，暫停後可續傳。允許安裝來源後，閒置時自動帶出系統確認。
+- 支援的系統安裝器會獨立顯示換版進度及「開啟」，避免藍色 M 被 Android 替換時連帶關閉進度畫面。取消後保留已驗證的安裝檔，不連續彈窗。
+- 後續藍色 M 更新須包含修訂 13 以上，保留前景安裝、TLS 與安裝恢復。
 
 保留既有播放錯誤恢復。Android 首次安裝來源授權及必要的系統安裝確認仍須操作；系統替換套件時可能關閉 App，完成後可重新開啟。
 相容 Android 9 以上及四種 ABI；實際設備驗收範圍請參照交付紀錄。
