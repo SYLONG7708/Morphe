@@ -10,13 +10,23 @@ import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.util.Log;
 
-/** The OS can stop our entire UID during SELF replacement. Let its own task show completion. */
+/** Replacing an in-use service can kill its client too. The OS owns the progress/completion task. */
 final class SystemInstaller {
     private SystemInstaller() {}
 
-    static Intent selfUpdate(Activity activity, UpdatePolicy.Item item) {
-        if (!activity.getPackageName().equals(item.pkg) || !UpdatePolicy.YOUTUBE.equals(item.pkg)) return null;
-        Uri file = new Uri.Builder().scheme("content").authority(item.pkg + ".bluem.updates")
+    static Intent forUpdate(Activity activity, UpdatePolicy.Item item) {
+        if (!UpdatePolicy.YOUTUBE.equals(activity.getPackageName())) return null;
+        boolean replacingService = false;
+        if (UpdatePolicy.MICROG.equals(item.pkg)) {
+            try {
+                activity.getPackageManager().getApplicationInfo(UpdatePolicy.MICROG, 0);
+                replacingService = true;
+            } catch (PackageManager.NameNotFoundException absent) {
+                // A clean install has no existing service clients. Keep the automatic first-run return.
+            } catch (RuntimeException unavailable) { return null; }
+        }
+        if (!UpdatePolicy.separateInstaller(item.pkg, replacingService)) return null;
+        Uri file = new Uri.Builder().scheme("content").authority(activity.getPackageName() + ".bluem.updates")
             .appendPath(item.sha256 + ".apk").build();
         Intent open = new Intent(Intent.ACTION_VIEW).setDataAndType(file, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK)

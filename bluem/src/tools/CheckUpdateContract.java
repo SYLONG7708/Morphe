@@ -58,7 +58,7 @@ public final class CheckUpdateContract {
         }
         if(ref instanceof MethodReference){
          MethodReference called=(MethodReference)ref;
-         if(called.getDefiningClass().equals("Lcom/sylong/bluem/update/SystemInstaller;")&&called.getName().equals("selfUpdate"))systemHandoffs++;
+         if(called.getDefiningClass().equals("Lcom/sylong/bluem/update/SystemInstaller;")&&called.getName().equals("forUpdate"))systemHandoffs++;
          if(called.getDefiningClass().equals(c.getType())&&called.getName().equals("presentConfirmation"))foregroundCallbacks++;
          require(!called.getDefiningClass().equals("Landroid/app/ProgressDialog;"),
            "Update progress must stay inside the lifecycle-bound update center");
@@ -112,7 +112,7 @@ public final class CheckUpdateContract {
      ResXmlAttribute capability=element.searchAttributeByResourceId(android.R.attr.supportsPictureInPicture);
      manualPip=capability!=null&&capability.getDataAsBoolean();
     }
-    if("com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(n))revision="13".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
+    if("com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(n))revision="14".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.LIVE_BRIDGE".equals(n))liveMetadata="1".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.live.LiveResolveService".equals(n)){
      liveServices++;require(element.searchAttributeByResourceId(android.R.attr.exported).getData()!=0,"Partner service must support explicit binding");

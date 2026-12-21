@@ -52,6 +52,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     }
     private String permissionNudge;
     private final Runnable pollResult = this::check;
+    private final Runnable retryCheck = this::check;
     private int checkFailures;
     private enum Stage { IDLE, CHECKING, DOWNLOAD, VERIFY, PAUSED, READY, INSTALLING, CURRENT, RETRY }
     private Stage stage = Stage.IDLE;
@@ -177,9 +178,10 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     private UpdatePolicy.Release fetchRelease() throws Exception {
         // Vendor validation probes can fail while GitHub is reachable. HTTPS and the signed
         // channel remain authoritative, including on a newly connected network.
-        byte[] bytes = UpdatePolicy.fetch(BuildConfig.CHANNEL_URL, UpdatePolicy.MAX_MANIFEST, BuildConfig.QA);
-        byte[] signature = UpdatePolicy.fetch(BuildConfig.CHANNEL_URL + ".sig", 8192, BuildConfig.QA);
-        UpdatePolicy.Release release = UpdatePolicy.verify(bytes, signature, certificate(), prefs.getLong("sequence", 0), BuildConfig.QA);
+        UpdatePolicy.SignedRelease signed = UpdatePolicy.fetchSigned(BuildConfig.CHANNEL_URL,
+                certificate(), prefs.getLong("sequence", 0), BuildConfig.QA);
+        byte[] bytes = signed.manifest, signature = signed.signature;
+        UpdatePolicy.Release release = signed.release;
         applyPlaybackPolicy(bytes);
         checkFailures = 0;
         writePrivate("release.json", bytes);
@@ -352,12 +354,15 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                 Log.w(TAG, "CHECK_UNAVAILABLE " + e.getClass().getSimpleName() + ": " + e.getMessage(), e);
                 main.post(() -> {
                     busy = false; finishProgress();
-                    long[] retry = {30000, 60000, 300000, 900000, 3600000};
-                    nextCheck = SystemClock.elapsedRealtime() + retry[Math.min(checkFailures++, retry.length - 1)];
+                    long[] retry = {4500, 15000, 30000, 60000, 300000, 900000, 3600000};
+                    long delay = retry[Math.min(checkFailures++, retry.length - 1)];
+                    nextCheck = SystemClock.elapsedRealtime() + delay;
+                    main.removeCallbacks(retryCheck);
+                    main.postDelayed(retryCheck, delay + 100);
                     prefs.edit().putString("update_status", "offline_or_retry_later").apply();
                     manualCheck = false;
                     display(Stage.RETRY, PlaybackRecovery.online(app)
-                        ? "更新服務暫時無法驗證，請確認網路和車機日期。"
+                        ? "尚未取得可驗證的更新，會自動重試。若持續失敗，請檢查網路與日期。"
                         : "車機目前離線，連上網路後會自動重試。");
                 });
             }
@@ -861,7 +866,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         }
         UpdatePolicy.Item item = ready;
         if (prefs.getBoolean("external_install", false)) return;
-        Intent system = SystemInstaller.selfUpdate(a, item);
+        Intent system = SystemInstaller.forUpdate(a, item);
         if (system != null) {
             // The private provider can expose only ready_file, set AFTER archive verification.
             externalInFlight = true;
@@ -869,9 +874,11 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
             try {
                 prefs.edit().putBoolean("external_install", true)
                     .putString("update_status", "system_installer_open").apply();
-                display(Stage.INSTALLING, "請確認安裝，完成後點選「開啟」。");
+                boolean self = UpdatePolicy.YOUTUBE.equals(item.pkg);
+                display(Stage.INSTALLING, self ? "確認安裝後，點「開啟」回到藍色 M。"
+                        : "MicroG 更新後請點「完成」，再回到藍色 M。");
                 a.startActivity(system);
-                Log.i(TAG, "SELF_INSTALLER_PRESENTED " + item.code);
+                Log.i(TAG, (self ? "SELF_INSTALLER_PRESENTED " : "COMPANION_INSTALLER_PRESENTED ") + item.code);
                 return;
             } catch (RuntimeException error) {
                 externalInFlight = false;

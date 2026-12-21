@@ -19,7 +19,7 @@ public final class UpdatePolicy {
     public static final int MAX_MANIFEST = 131072;
     public static final int MAX_UPSTREAM = 2 * 1024 * 1024;
     public static final String POLICY = "morphe-recommended-stable";
-    public static final int MIN_RECOVERY_REVISION = 13;
+    public static final int MIN_RECOVERY_REVISION = 14;
     public static boolean preservesRecovery(String pkg, int revision) {
         return MICROG.equals(pkg) || (YOUTUBE.equals(pkg) && revision >= MIN_RECOVERY_REVISION);
     }
@@ -195,6 +195,39 @@ public final class UpdatePolicy {
             this.sequence = sequence; this.items = items; this.recommendation = recommendation;
             this.clientRevision = clientRevision;
         }
+    }
+    /** A single response keeps the manifest and its detached signature in the same CDN generation. */
+    public static final int MAX_BUNDLE = MAX_MANIFEST + 8193;
+    public static final class SignedRelease {
+        public final byte[] manifest, signature;
+        public final Release release;
+        private SignedRelease(byte[] data, byte[] sig, byte[] cert, long minimum, boolean qa) throws Exception {
+            manifest = data;
+            signature = sig;
+            release = verify(data, sig, cert, minimum, qa);
+        }
+    }
+    public static SignedRelease verifyBundle(byte[] bundle, byte[] cert, long minimum, boolean qa) throws Exception {
+        require(bundle.length <= MAX_BUNDLE, "Release envelope too large");
+        int end = 0;
+        while (end < bundle.length && end <= 8192 && bundle[end] != 10) end++;
+        require(end > 0 && end <= 8192 && end + 1 < bundle.length && bundle.length - end - 1 <= MAX_MANIFEST,
+                "Malformed release envelope");
+        return new SignedRelease(Arrays.copyOfRange(bundle, end + 1, bundle.length),
+                Arrays.copyOfRange(bundle, 0, end), cert, minimum, qa);
+    }
+    public static SignedRelease fetchSigned(String url, byte[] cert, long minimum, boolean qa) throws Exception {
+        byte[] bundle;
+        try {
+            bundle = fetch(url + ".bundle", MAX_BUNDLE, qa);
+        } catch (IOException missing) {
+            // An older mirror can lack the new file. Retain full verification on the legacy pair.
+            return new SignedRelease(fetch(url, MAX_MANIFEST, qa), fetch(url + ".sig", 8192, qa), cert, minimum, qa);
+        }
+        return verifyBundle(bundle, cert, minimum, qa);
+    }
+    public static boolean separateInstaller(String target, boolean companionPresent) {
+        return YOUTUBE.equals(target) || (MICROG.equals(target) && companionPresent);
     }
     public static Release verify(byte[] bytes, byte[] signature, byte[] certificate, long minimumSequence, boolean qa) throws Exception {
         require(bytes.length > 0 && bytes.length <= MAX_MANIFEST, "Manifest size");

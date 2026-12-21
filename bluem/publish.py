@@ -80,7 +80,7 @@ def prepare(local=False):
         manifest = {'schema':1, 'channel':'blue-m-stable', 'sequence':plan['code'],
             'published_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),
             'upstream':plan['selection'], 'packages':packages,
-            'client':{'revision':13,'fingerprint':plan['fingerprint'],'source_commit':plan['source_commit']},
+            'client':{'revision':14,'fingerprint':plan['fingerprint'],'source_commit':plan['source_commit']},
             'playback':PLAYBACK_POLICY}
         write(READY/'blue-m-stable.json', manifest)
         # Compile only our small standard-library signer in the secret-bearing job.
@@ -107,7 +107,7 @@ YouTube {plan['selection']['youtube_version']} / Morphe patches {plan['selection
 - 統一車機與雲端的 Android 9 共用版本選擇，避免誤報只適用較新 Android 的版本。
 - GitHub 支援分段時並行下載藍色 M 與 MicroG，依序合併後再次驗證整份 APK。需要時以一般下載接續，並顯示進度。
 - 下載完成驗證 SHA-256、簽章、套件與版本。已授予安裝來源權限時，自動交給 Android 安裝。
-- 首次開啟或更新時，未授權的裝置會在背景保留已驗證的更新並留在 App。使用者明確選擇「前往設定」才開啟 Android 的來源授權畫面。
+- 首次開啟或更新時，未授權的裝置會在背景保留已驗證的更新並留在 App。使用者明確選擇「允許安裝」才開啟 Android 的來源授權畫面。
 - 缺少 MicroG 時顯示原生初次設定頁，取代開啟網頁並結束程式的舊流程。
 - 修正缺少 MicroG 時 HTTPS 被全域 SSL guard 阻擋，下載仍保留平台憑證與主機名驗證。
 - 安裝完成後等待系統交易完成再進入 YouTube；車機缺少電池設定入口時提供替代設定頁。
@@ -116,7 +116,8 @@ YouTube {plan['selection']['youtube_version']} / Morphe patches {plan['selection
 - 修正首次設定重新啟動／程序中斷後遺失系統安裝確認的情況，從原系統交易繼續安裝，無須重新下載或等待一小時。
 - 每次開啟都查核簽署頻道。下載顯示速度和進度，暫停後可續傳。允許安裝來源後，閒置時自動帶出系統確認。
 - 支援的系統安裝器會獨立顯示換版進度及「開啟」，避免藍色 M 被 Android 替換時連帶關閉進度畫面。取消後保留已驗證的安裝檔，不連續彈窗。
-- 後續藍色 M 更新須包含修訂 13 以上，保留前景安裝、TLS 與安裝恢復。
+- 更新清單與簽章以單一檔案傳送，避免發布時不同快取取得不同版本。更新已安裝的 MicroG 也由支援的系統安裝器顯示進度，完成後請選「完成」。
+- 後續藍色 M 更新須包含修訂 14 以上，保留前景安裝、TLS 與安裝恢復。
 
 保留既有播放錯誤恢復。Android 首次安裝來源授權及必要的系統安裝確認仍須操作；系統替換套件時可能關閉 App，完成後可重新開啟。
 相容 Android 9 以上及四種 ABI；實際設備驗收範圍請參照交付紀錄。
@@ -158,14 +159,22 @@ def publish():
                 time.sleep(2 ** attempt)
         if build.digest(downloaded) != item['sha256'] or downloaded.stat().st_size != item['size']:
             raise ValueError('Public release APK differs from prepared artifact')
-    # Both JSON and detached signature move in one commit. Never force-push over concurrent work.
+    # One cache key for all new clients. Preserve the raw signed bytes and legacy URLs.
+    signature = (READY/'blue-m-stable.json.sig').read_bytes().strip()
+    raw = (READY/'blue-m-stable.json').read_bytes()
+    if not 0 < len(signature) <= 8192 or not 0 < len(raw) <= 131072:
+        raise ValueError('Invalid signed release length')
+    base64.b64decode(signature, validate=True)
+    (READY/'blue-m-stable.json.bundle').write_bytes(signature + b'\n' + raw)
+    files = ['blue-m-stable.json','blue-m-stable.json.sig','blue-m-stable.json.bundle']
+    # The envelope and both legacy files move in one non-forced commit.
     for attempt in range(4):
         current = api(path+'/git/ref/heads/main')['object']['sha']
         if api(path+'/contents/channels/blue-m-stable.json')['sha'] != previous['sha']:
             raise ValueError('Concurrent channel publication; preserve it')
         parent = api(path+'/git/commits/'+current)
         entries=[]
-        for name in ['blue-m-stable.json','blue-m-stable.json.sig']:
+        for name in files:
             blob=api(path+'/git/blobs',{'content':base64.b64encode((READY/name).read_bytes()).decode(),'encoding':'base64'})
             entries.append({'path':'channels/'+name,'mode':'100644','type':'blob','sha':blob['sha']})
         tree=api(path+'/git/trees',{'base_tree':parent['tree']['sha'],'tree':entries})
@@ -176,7 +185,7 @@ def publish():
             break
         except RuntimeError:
             if attempt == 3: raise
-    for name in ['blue-m-stable.json','blue-m-stable.json.sig']:
+    for name in files:
         remote=api(path+'/contents/channels/'+name+'?ref='+commit['sha'])
         if base64.b64decode(remote['content']) != (READY/name).read_bytes(): raise ValueError('Channel readback mismatch')
     write(READY/'receipt.json',{'tag':tag,'commit':commit['sha'],'sequence':plan['code'],
