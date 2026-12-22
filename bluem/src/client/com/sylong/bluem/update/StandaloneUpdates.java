@@ -168,6 +168,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
             Object value = metadata == null ? null : metadata.get("com.sylong.bluem.UPDATE_CLIENT_REVISION");
             int revision = value == null ? 0 : Integer.parseInt(String.valueOf(value));
             UpdatePolicy.require(UpdatePolicy.preservesRecovery(item.pkg, revision), "Update would remove playback compatibility repair");
+            UpdatePolicy.require(UpdatePolicy.hasEmbeddedProfile(file), "Missing embedded performance profile");
         }
         UpdatePolicy.require(item.compatible(Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS), "Incompatible APK ABI");
         // PackageManager parses APK signing details; the platform installer verifies all signature blocks again.
@@ -980,6 +981,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     }
     @Override public void onActivityResumed(Activity a) {
         if (!PlaybackSignals.watchActivity(a.getClass().getName()) && !(a instanceof SetupActivity)) return;
+        StartupProfile.schedule(app);
         current = new WeakReference<>(a); resumed = true;
         Log.i(TAG, "WATCH_ACTIVITY_RESUMED " + a.getClass().getSimpleName());
         if (!(a instanceof SetupActivity)) PlaybackRecovery.resume(a);

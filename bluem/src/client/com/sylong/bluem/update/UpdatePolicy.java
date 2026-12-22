@@ -19,9 +19,26 @@ public final class UpdatePolicy {
     public static final int MAX_MANIFEST = 131072;
     public static final int MAX_UPSTREAM = 2 * 1024 * 1024;
     public static final String POLICY = "morphe-recommended-stable";
-    public static final int MIN_RECOVERY_REVISION = 15;
+    public static final int MIN_RECOVERY_REVISION = 16;
     public static boolean preservesRecovery(String pkg, int revision) {
         return MICROG.equals(pkg) || (YOUTUBE.equals(pkg) && revision >= MIN_RECOVERY_REVISION);
+    }
+
+    /** Called only for a verified Blue M update, on the existing download worker. */
+    public static boolean hasEmbeddedProfile(File file) throws IOException {
+        try (java.util.zip.ZipFile apk = new java.util.zip.ZipFile(file)) {
+            for (String name : new String[]{"assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm",
+                                            "assets/art-profile/baseline.prof"}) {
+                java.util.zip.ZipEntry part = apk.getEntry(name);
+                if (part == null || part.getMethod() != java.util.zip.ZipEntry.STORED ||
+                        part.getSize() < 18 || part.getSize() > 1_500_000) return false;
+                try (DataInputStream stream = new DataInputStream(apk.getInputStream(part))) {
+                    if (stream.readInt() != (name.endsWith(".profm") ? 0x70726d00 : 0x70726f00))
+                        return false; // prm\0 for metadata, pro\0 for profiles
+                }
+            }
+            return true;
+        }
     }
 
     public enum InstalledState { UPDATE, CURRENT, LOCAL_NEWER, DIFFERENT_BUILD, DIFFERENT_SIGNER, INCOMPATIBLE, HELD_RECOVERY }

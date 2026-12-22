@@ -88,7 +88,7 @@ def download_asset(value):
 def fingerprint(selection, assets):
     source = hashlib.sha256()
     files = list((ROOT/'src').rglob('*.java')) + [ROOT/name for name in
-        ['build.py', 'cloud.py', 'publish.py', 'verify_apk.py', 'recommended_policy.py', 'tool-lock.json']]
+        ['build.py', 'cloud.py', 'publish.py', 'verify_apk.py', 'profile_contract.py', 'recommended_policy.py', 'tool-lock.json']]
     for path in sorted(files):
         source.update(path.relative_to(ROOT).as_posix().encode())
         source.update(path.read_bytes().replace(b'\r\n', b'\n'))
@@ -239,7 +239,7 @@ def assemble():
             validate_patch_result(result, plan['selection'])
             (ROOT/'inputs/recommended-base-sha256.txt').write_text(build.digest(patched))
             build.run([sys.executable, ROOT/'run_tests.py'], log)
-            build.run([sys.executable, '-m', 'unittest', 'test_cloud', 'test_recommended_policy', 'test_build'], log)
+            build.run([sys.executable, '-m', 'unittest', 'test_cloud', 'test_recommended_policy', 'test_build', 'test_profile_contract'], log)
             build.run([sys.executable, ROOT/'build.py', 'release', '--unsigned', '--code', plan['code']], log, clean_env)
         except (RuntimeError, ValueError):
             log.flush()

@@ -6,5 +6,9 @@
   "json-20250517.jar": {
     "url": "https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar",
     "sha256": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796"
+  },
+  "profileinstaller-1.4.1.aar": {
+    "url": "https://dl.google.com/dl/android/maven2/androidx/profileinstaller/profileinstaller/1.4.1/profileinstaller-1.4.1.aar",
+    "sha256": "b519f9317ded1e2c1c2993038c0692e30da326ca99097d9331ff2d3a5861a428"
   }
 }

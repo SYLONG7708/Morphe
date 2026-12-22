@@ -1,6 +1,7 @@
 """Build a portable, prepatched two-APK release. Private keys stay in the secure directory."""
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, zipfile
+import argparse, hashlib, io, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
+from profile_contract import PROFILE_ASSETS, verify_profiles
 
 ROOT = Path(__file__).resolve().parent
 SDK = Path(os.environ.get('ANDROID_HOME', 'C:/Users/Long/AppData/Local/Android/Sdk'))
@@ -65,7 +66,22 @@ def compile_tools(log):
 def sign_manifest(source, destination, log):
     run([jtool('java'), '-cp', ROOT/'build/tools', 'SignManifest', source, destination, ROOT/'assets/release-cert.der'], log, signing_env(True))
 
-def package_unsigned(source, patched, client_dex, certificate, destination):
+def installer_library(out):
+    name = 'profileinstaller-1.4.1.aar'
+    aar = ROOT/'tools'/name
+    if digest(aar) != json.loads((ROOT/'tool-lock.json').read_text())[name]['sha256']:
+        raise ValueError('Unexpected AndroidX profile installer')
+    jar = out/'profileinstaller.jar'
+    # Explicit lifecycle hook only. No AndroidX Startup provider or exported receiver.
+    with zipfile.ZipFile(aar) as lib, zipfile.ZipFile(io.BytesIO(lib.read('classes.jar'))) as src, zipfile.ZipFile(jar, 'w') as dest:
+        for entry in src.infolist():
+            if entry.filename.endswith('.class') and not entry.filename.startswith(tuple(
+                    'androidx/profileinstaller/'+x for x in ('ProfileInstallerInitializer', 'ProfileInstallReceiver', 'BenchmarkOperation'))):
+                dest.writestr(entry, src.read(entry))
+    return jar
+
+
+def package_unsigned(source, patched, client_dex, certificate, destination, profiles=None, dex_only=False):
     rewritten = {path.relative_to(patched).as_posix(): path
                  for path in patched.rglob('*') if path.is_file()}
     dex_entries = {name for name in rewritten if re.fullmatch(r'classes(\d*)\.dex', name)}
@@ -87,7 +103,11 @@ def package_unsigned(source, patched, client_dex, certificate, destination):
             raise ValueError('Non-contiguous overflow DEX entries')
         with zipfile.ZipFile(destination, 'w', allowZip64=False) as target:
             for info in original.infolist():
+                if dex_only and not re.fullmatch(r'classes[0-9]*\.dex', info.filename):
+                    continue
                 if info.filename == 'stamp-cert-sha256' or re.fullmatch(r'META-INF/(?:[^/]+\.(?:SF|RSA|DSA|EC)|MANIFEST\.MF)', info.filename, re.I):
+                    continue
+                if profiles is not None and info.filename in PROFILE_ASSETS:
                     continue
                 content = rewritten[info.filename].read_bytes() if info.filename in rewritten else original.read(info.filename)
                 info.extra = b''
@@ -95,7 +115,12 @@ def package_unsigned(source, patched, client_dex, certificate, destination):
             for name in extra_dex:
                 target.writestr(name, rewritten[name].read_bytes(), compress_type=zipfile.ZIP_STORED)
             target.writestr('classes'+str(last_dex+len(extra_dex)+1)+'.dex', client_dex.read_bytes(), compress_type=zipfile.ZIP_STORED)
-            target.writestr('assets/bluem-updates/release-cert.der', certificate.read_bytes())
+            if not dex_only:
+                target.writestr('assets/bluem-updates/release-cert.der', certificate.read_bytes())
+            if profiles is not None:
+                for asset in PROFILE_ASSETS:
+                    rewritten[asset] = profiles/asset
+                    target.writestr(asset, (profiles/asset).read_bytes(), compress_type=zipfile.ZIP_STORED)
     return rewritten
 
 def build(variant, code, name, unsigned_only=False):
@@ -126,23 +151,38 @@ def build(variant, code, name, unsigned_only=False):
         classes = out/'classes'
         classes.mkdir(exist_ok=True)
         android_jar = SDK/'platforms/android-37.0/android.jar'
+        installer = installer_library(out)
         apksig = ROOT/'tools/apksig.jar'
         assert digest(apksig) == 'c070ed1394629d74641aa0906f60b2ffa1ee77e6366a1f93437f59717b1aeb89'
-        run([jtool('javac'), '-source', '8', '-target', '8', '-encoding', 'UTF-8', '-Xlint:unchecked', '-cp', str(android_jar)+os.pathsep+str(apksig),
+        run([jtool('javac'), '-source', '8', '-target', '8', '-encoding', 'UTF-8', '-Xlint:unchecked', '-cp', os.pathsep.join(map(str, (android_jar, apksig, installer))),
              '-d', classes, *sorted((ROOT/'src/client').rglob('*.java')), generated], log)
         jar = out/'client.jar'
         run([jtool('jar'), 'cf', jar, '-C', classes, '.'], log)
         dex = out/'dex'
         dex.mkdir(exist_ok=True)
-        run([atool('d8'), '--release', '--min-api', '28', '--lib', android_jar, '--output', dex, jar, apksig], log)
+        run([atool('d8'), '--release', '--min-api', '28', '--lib', android_jar, '--output', dex, jar, apksig, installer], log)
         unsigned = out/'unsigned.apk'
         # Each run needs fresh staging: stale overflow DEX files duplicate classes.
         with tempfile.TemporaryDirectory(prefix='patched-', dir=out) as directory:
             patched = Path(directory)
             run([jtool('java'), '-Xmx2g', '-cp', tool_classpath(), 'PatchApk', source, patched, str(code), name, str(qa).lower()], log)
-            rewritten = package_unsigned(source, patched, dex/'classes.dex', ROOT/'assets/release-cert.der', unsigned)
+            # Stage the exact final DEX set without reading stale profiles from earlier runs.
+            with tempfile.TemporaryDirectory(prefix='profiles-', dir=out) as work:
+                stage = Path(work)/'staged.apk'
+                package_unsigned(source, patched, dex/'classes.dex', ROOT/'assets/release-cert.der', stage, dex_only=True)
+                run([jtool('java'), '-Xmx2g', '-cp', tool_classpath(), 'BuildProfiles', source, stage, work], log)
+                rewritten = package_unsigned(source, patched, dex/'classes.dex', ROOT/'assets/release-cert.der',
+                                             unsigned, Path(work))
         aligned = out/'aligned.apk'
         run([atool('zipalign'), '-f', '-P', '16', '4', unsigned, aligned], log)
+        receipt = verify_profiles(aligned)
+        (out/'profile-receipt.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
+        test_classes = out/'profile-tests'
+        test_classes.mkdir(exist_ok=True)
+        run([jtool('javac'), '-encoding', 'UTF-8', '-cp', str(installer)+os.pathsep+str(android_jar),
+             '-d', test_classes, ROOT/'src/tests/ProfileTranscodeTest.java'], log)
+        run([jtool('java'), '-cp', str(test_classes)+os.pathsep+str(installer),
+             'androidx.profileinstaller.ProfileTranscodeTest', aligned], log)
         if unsigned_only:
             run([jtool('java'), '-Xmx2g', '-cp', tool_classpath(), 'CheckUpdateContract', aligned, str(qa).lower()], log)
             print(json.dumps({'unsigned': str(aligned), 'version_code': code, 'version_name': name}))
@@ -152,6 +192,8 @@ def build(variant, code, name, unsigned_only=False):
         # Alias is public metadata; passwords are read from the child environment only.
         run([atool('apksigner'), 'sign', '--ks', env['SYMORPHE_KEYSTORE_FILE'], '--ks-key-alias', env['KEYSTORE_ENTRY_ALIAS'],
              '--ks-pass', 'env:KEYSTORE_PASSWORD', '--key-pass', 'env:KEYSTORE_ENTRY_PASSWORD', '--out', signed, aligned], log, env)
+        if verify_profiles(signed) != receipt:
+            raise ValueError('Profile changed during signing')
         run([sys.executable, ROOT/'verify_apk.py', signed, out/'verification'], log)
         run([jtool('java'), '-Xmx2g', '-cp', tool_classpath(), 'CheckUpdateContract', signed, str(qa).lower()], log)
         with zipfile.ZipFile(source) as before, zipfile.ZipFile(signed) as after:

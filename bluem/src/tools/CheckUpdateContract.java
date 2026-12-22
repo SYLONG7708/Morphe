@@ -15,6 +15,7 @@ public final class CheckUpdateContract {
     "checkForMicroGUpdate","Lcom/sylong/bluem/update/StandaloneUpdates;->checkMicroG",
     "openGmsCoreDisableBatteryOptimizationsIntent","Lcom/sylong/bluem/update/StartupSupport;->openBatterySettings");
   int checked=0,mainHooks=0,tlsHooks=0,pipProviders=0;boolean setup=false,liveClass=false;
+  int profileHooks=0,profileWrites=0,installerCount=0,createFuture=0,setFuture=0,futureCount=0;
   int sourceIntents=0,sourceDecisions=0,manualSettingsCallbacks=0,sessionCommits=0;
   int entryFlagsReplaced=0,entryFlagsMasked=0,systemHandoffs=0,foregroundCallbacks=0;
   try(ZipFile zip=new ZipFile(args[0])){
@@ -26,6 +27,8 @@ public final class CheckUpdateContract {
     if(!e.getName().matches("classes[0-9]*\\.dex"))continue;
     DexBackedDexFile dex=DexBackedDexFile.fromInputStream(null,new BufferedInputStream(zip.getInputStream(e)));
     for(ClassDef c:dex.getClasses()){
+     if(c.getType().equals("Landroidx/profileinstaller/ProfileInstaller;"))installerCount++;
+     if(c.getType().equals("Lcom/google/common/util/concurrent/ListenableFuture;"))futureCount++;
      boolean tlsGuard=PatchApk.isTlsGuard(c);
      if(PipDefaults.isProvider(c)){
       PipDefaults.verifyRuntime(c);
@@ -35,6 +38,16 @@ public final class CheckUpdateContract {
      if(c.getType().equals("Lcom/sylong/bluem/live/LiveResolveService;"))liveClass=true;
      for(Method m:c.getMethods()){
       if(m.getImplementation()==null)continue;
+      if(c.getType().equals("Landroidx/concurrent/futures/ResolvableFuture;")){
+       if(m.getName().equals("create")&&m.getParameterTypes().isEmpty()&&m.getReturnType().equals(c.getType()))createFuture++;
+       if(m.getName().equals("set")&&m.getParameterTypes().toString().equals("[Ljava/lang/Object;]")&&m.getReturnType().equals("Z"))setFuture++;
+      }
+      if(c.getType().equals("Lcom/sylong/bluem/update/StartupProfile;")){
+       for(Instruction i:m.getImplementation().getInstructions())if(i instanceof ReferenceInstruction&&((ReferenceInstruction)i).getReference() instanceof MethodReference){
+        MethodReference called=(MethodReference)((ReferenceInstruction)i).getReference();
+        if(called.getDefiningClass().equals("Landroidx/profileinstaller/ProfileInstaller;")&&called.getName().equals("writeProfile"))profileWrites++;
+       }
+      }
       if(c.getType().equals("Lcom/sylong/bluem/update/EntryActivity;")&&m.getName().equals("onCreate")){
        for(Instruction i:m.getImplementation().getInstructions()){
         if(i.getOpcode()==Opcode.AND_INT_LIT16 && i instanceof NarrowLiteralInstruction
@@ -58,6 +71,7 @@ public final class CheckUpdateContract {
         }
         if(ref instanceof MethodReference){
          MethodReference called=(MethodReference)ref;
+         if(m.getName().equals("onActivityResumed")&&called.getDefiningClass().equals("Lcom/sylong/bluem/update/StartupProfile;")&&called.getName().equals("schedule"))profileHooks++;
          if(called.getDefiningClass().equals("Lcom/sylong/bluem/update/SystemInstaller;")&&called.getName().equals("forUpdate"))systemHandoffs++;
          if(called.getDefiningClass().equals(c.getType())&&called.getName().equals("presentConfirmation"))foregroundCallbacks++;
          require(!called.getDefiningClass().equals("Landroid/app/ProgressDialog;"),
@@ -112,7 +126,7 @@ public final class CheckUpdateContract {
      ResXmlAttribute capability=element.searchAttributeByResourceId(android.R.attr.supportsPictureInPicture);
      manualPip=capability!=null&&capability.getDataAsBoolean();
     }
-    if("com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(n))revision="15".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
+    if("com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(n))revision="16".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.LIVE_BRIDGE".equals(n))liveMetadata="1".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.live.LiveResolveService".equals(n)){
      liveServices++;require(element.searchAttributeByResourceId(android.R.attr.exported).getData()!=0,"Partner service must support explicit binding");
@@ -131,6 +145,8 @@ public final class CheckUpdateContract {
     }
    }
    require(qa==(Boolean.parseBoolean(args[1])?1:0),"QA receiver exposure mismatch");
+   require(profileHooks==1&&profileWrites==1&&installerCount==1&&createFuture==1&&setFuture==1&&futureCount==1,
+     "Missing or duplicate AndroidX profile installation or runtime dependency");
    require(revision&&setupManifest&&setup&&checked==3&&mainHooks==1&&tlsHooks==2,"Incomplete startup/update/TLS contract");
    require(sourceIntents==1&&sourceDecisions==1&&manualSettingsCallbacks==1,
      "Missing explicit install-source permission gate in packaged updater");
