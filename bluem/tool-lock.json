@@ -1,14 +1,26 @@
 {
   "apksig.jar": {
     "url": "https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/8.9.3/apksig-8.9.3.jar",
-    "sha256": "c070ed1394629d74641aa0906f60b2ffa1ee77e6366a1f93437f59717b1aeb89"
+    "sha256": "c070ed1394629d74641aa0906f60b2ffa1ee77e6366a1f93437f59717b1aeb89",
+    "mirrors": [
+      "https://maven.google.com/com/android/tools/build/apksig/8.9.3/apksig-8.9.3.jar",
+      "https://maven.aliyun.com/repository/google/com/android/tools/build/apksig/8.9.3/apksig-8.9.3.jar"
+    ]
   },
   "json-20250517.jar": {
     "url": "https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar",
-    "sha256": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796"
+    "sha256": "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796",
+    "mirrors": [
+      "https://maven-central.storage-download.googleapis.com/maven2/org/json/json/20250517/json-20250517.jar",
+      "https://repo1.maven.org/maven2/org/json/json/20250517/json-20250517.jar"
+    ]
   },
   "profileinstaller-1.4.1.aar": {
     "url": "https://dl.google.com/dl/android/maven2/androidx/profileinstaller/profileinstaller/1.4.1/profileinstaller-1.4.1.aar",
-    "sha256": "b519f9317ded1e2c1c2993038c0692e30da326ca99097d9331ff2d3a5861a428"
+    "sha256": "b519f9317ded1e2c1c2993038c0692e30da326ca99097d9331ff2d3a5861a428",
+    "mirrors": [
+      "https://maven.google.com/androidx/profileinstaller/profileinstaller/1.4.1/profileinstaller-1.4.1.aar",
+      "https://maven.aliyun.com/repository/google/androidx/profileinstaller/profileinstaller/1.4.1/profileinstaller-1.4.1.aar"
+    ]
   }
 }

@@ -134,11 +134,27 @@ def probe(force=False):
     return plan
 
 
+def fetch_tool(path, item):
+    if path.exists() and build.digest(path) == item['sha256']:
+        return
+    sources = [item['url'], *item.get('mirrors', [])]
+    for index, url in enumerate(sources):
+        try:
+            fetch(url, path)
+        except OSError as error:
+            if index + 1 == len(sources):
+                raise
+            print(f'{path.name}: {urllib.parse.urlparse(url).hostname} unavailable ({error}), trying pinned mirror')
+            continue
+        # A mirror may only supply byte-identical content. Never retry a hash failure.
+        if build.digest(path) != item['sha256']:
+            raise ValueError('Build dependency digest mismatch: ' + path.name)
+        return
+
+
 def tools():
     for name, item in json.loads((ROOT/'tool-lock.json').read_text()).items():
-        path = ROOT/'tools'/name
-        if not path.exists() or build.digest(path) != item['sha256']: fetch(item['url'], path)
-        if build.digest(path) != item['sha256']: raise ValueError('Build dependency digest mismatch')
+        fetch_tool(ROOT/'tools'/name, item)
 
 
 def variants(page, base):

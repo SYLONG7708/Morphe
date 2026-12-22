@@ -1,8 +1,36 @@
 import copy
 import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+import hashlib
+from cloud import fetch_tool
 from cloud import asset, next_code, variants, validate_source, validate_patch_result, GOOGLE_CERTS, ABIS
 
 class CloudPolicyTest(unittest.TestCase):
+    def test_tool_mirror_after_http_rate_limit(self):
+        from urllib.error import HTTPError
+        config = {'url':'https://primary.invalid/tool', 'mirrors':['https://mirror.invalid/tool'],
+                  'sha256':hashlib.sha256(b'verified').hexdigest()}
+        def download(url, path):
+            if url == config['url']:
+                raise HTTPError(url, 429, 'Too Many Requests', {}, None)
+            path.write_bytes(b'verified')
+        with tempfile.TemporaryDirectory() as root, patch('cloud.fetch', side_effect=download) as fetch:
+            path = Path(root)/'tool'
+            fetch_tool(path, config)
+            fetch_tool(path, config)
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(path.read_bytes(), b'verified')
+
+    def test_tool_checksum_failure_never_retries(self):
+        config = {'url':'https://primary.invalid/tool', 'mirrors':['https://mirror.invalid/tool'],
+                  'sha256':hashlib.sha256(b'verified').hexdigest()}
+        with tempfile.TemporaryDirectory() as root, patch('cloud.fetch', side_effect=lambda url,p:p.write_bytes(b'bad')) as fetch:
+            with self.assertRaises(ValueError):
+                fetch_tool(Path(root)/'tool', config)
+            self.assertEqual(fetch.call_count, 1)
+
     def test_playback_manifest_keeps_revision4_update_path_open(self):
         from publish import PLAYBACK_POLICY
         # The deployed 2026100905 parser rejects unknown/duplicate names or >3

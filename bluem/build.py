@@ -13,7 +13,8 @@ CERT = '7cee829c140e3ba32767e541e98d99a87214b80c7b3095692549131a2d6ebf02'
 CHANNEL_URL = 'https://raw.githubusercontent.com/SYLONG7708/Morphe/main/channels/blue-m-stable.json'
 
 def digest(path):
-    return hashlib.file_digest(open(path, 'rb'), 'sha256').hexdigest()
+    with open(path, 'rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 def cached(pattern):
     matches = list(CACHE.glob(pattern))
