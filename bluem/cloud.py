@@ -1,5 +1,6 @@
 """Build-only automation. This process never receives production signing credentials."""
 import argparse
+import base64
 import hashlib
 import html
 import json
@@ -106,6 +107,23 @@ def next_code(current):
     return result
 
 
+def current_channel():
+    # The raw CDN can lag a completed publish. Use the same main-branch
+    # contents API as the final compare-and-swap instead of guessing a code.
+    path = 'channels/blue-m-stable.json'
+    entry = json.loads(fetch(f'https://api.github.com/repos/{REPO}/contents/{path}?ref=main'))
+    if entry.get('path') != path or entry.get('encoding') != 'base64':
+        raise ValueError('Invalid stable channel response')
+    data = base64.b64decode(''.join(entry['content'].split()), validate=True)
+    manifest = json.loads(data)
+    codes = [x['version_code'] for x in manifest.get('packages', [])
+             if x.get('package') == 'app.morphe.android.youtube']
+    if (manifest.get('channel') != 'blue-m-stable' or manifest.get('schema') != 1 or
+            type(manifest.get('sequence')) is not int or codes != [manifest['sequence']]):
+        raise ValueError('Stable channel sequence differs from published APK')
+    return manifest
+
+
 def probe(force=False):
     releases = {key: stable_release(repo) for key, repo in {
         'patches': 'MorpheApp/morphe-patches', 'desktop': 'MorpheApp/morphe-desktop',
@@ -115,7 +133,7 @@ def probe(force=False):
     selection = recommended(releases['patches'], metadata)
     assets = {key: asset(releases[key], pattern) for key, pattern in {
         'patches': r'.+\.mpp', 'desktop': r'morphe-desktop-.+-all\.jar', 'microg': r'microg-[0-9.]+\.apk'}.items()}
-    current = json.loads(fetch(build.CHANNEL_URL))
+    current = current_channel()
     digest = fingerprint(selection, assets)
     changed = force or current.get('client', {}).get('fingerprint') != digest
     plan = {'changed': changed, 'fingerprint': digest, 'selection': selection, 'assets': assets,

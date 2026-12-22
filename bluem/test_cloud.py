@@ -1,4 +1,7 @@
 import copy
+import base64
+import json
+from cloud import current_channel
 import unittest
 import tempfile
 from pathlib import Path
@@ -8,6 +11,19 @@ from cloud import fetch_tool
 from cloud import asset, next_code, variants, validate_source, validate_patch_result, GOOGLE_CERTS, ABIS
 
 class CloudPolicyTest(unittest.TestCase):
+    def test_probe_reads_published_main_even_when_raw_cdn_is_stale(self):
+        path = 'channels/blue-m-stable.json'
+        def response(code):
+            channel = {'channel':'blue-m-stable', 'schema':1, 'sequence':2026100945,
+                       'packages':[{'package':'app.morphe.android.youtube','version_code':code}]}
+            return json.dumps({'path':path, 'encoding':'base64',
+                               'content':base64.encodebytes(json.dumps(channel).encode()).decode()})
+        with patch('cloud.fetch', return_value=response(2026100945)) as fetch:
+            self.assertEqual(next_code(current_channel()), 2026100946)
+            fetch.assert_called_once_with('https://api.github.com/repos/SYLONG7708/Morphe/contents/'+path+'?ref=main')
+        with patch('cloud.fetch', return_value=response(2026100944)), self.assertRaises(ValueError):
+            current_channel()
+
     def test_tool_mirror_after_http_rate_limit(self):
         from urllib.error import HTTPError
         config = {'url':'https://primary.invalid/tool', 'mirrors':['https://mirror.invalid/tool'],
