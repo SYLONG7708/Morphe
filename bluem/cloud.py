@@ -19,6 +19,8 @@ from recommended_policy import recommended, version
 
 ROOT = Path(__file__).resolve().parent
 REPO = 'SYLONG7708/Morphe'
+PATCH_REPO = 'MorpheApp/morphe-patches'
+MICROG_REPO = 'MorpheApp/MicroG-RE'
 MICROG_CERT = '0b6c9515afb195fac59601696ba0a7907a0b217ccf720b43148427ccf64343e7'
 GOOGLE_CERTS = {
     '5aad2bee6db95d17e05a08d7d1e64c10a1511879154483916b6ae6c7fd9cb0c6',
@@ -66,6 +68,33 @@ def stable_release(repo):
     return result
 
 
+def stable_candidates(repo, published_version):
+    """Check latest first. Search release history only for a different package line."""
+    floor = version(published_version)
+    latest = stable_release(repo)
+    ceiling = version(latest['tag_name'].removeprefix('v'))
+    if ceiling < floor:
+        raise ValueError('Latest stable release predates the published channel')
+    yield latest
+    if ceiling == floor:
+        return
+    page = 1
+    while True:
+        releases = json.loads(fetch(
+            f'https://api.github.com/repos/{repo}/releases?per_page=30&page={page}'))
+        for release in releases:
+            if release.get('draft') is not False or release.get('prerelease') is not False:
+                continue
+            candidate = version(release['tag_name'].removeprefix('v'))
+            if floor <= candidate < ceiling:
+                yield release
+            if candidate == floor:
+                return
+        if len(releases) < 30:
+            return
+        page += 1
+
+
 def asset(release, pattern):
     matches = [a for a in release['assets'] if re.fullmatch(pattern, a['name'])]
     if len(matches) != 1:
@@ -74,6 +103,80 @@ def asset(release, pattern):
     if not re.fullmatch('sha256:[0-9a-f]{64}', result.get('digest') or ''):
         raise ValueError('Official release asset has no SHA-256 digest')
     return result
+
+
+def patch_metadata(release, bundle):
+    tag = release['tag_name']
+    expected = tag.removeprefix('v')
+    raw = f'https://raw.githubusercontent.com/{PATCH_REPO}'
+    metadata = json.loads(fetch(f'{raw}/{tag}/patches-list.json'))
+    if metadata.get('version') == expected:
+        return metadata
+
+    # Since v2.8.0 upstream publishes both JSON files after tagging the release.
+    # Pin the first commit after the tag, even if main advances between reads.
+    comparison = json.loads(fetch(
+        f'https://api.github.com/repos/{PATCH_REPO}/compare/{tag}...main?per_page=1'))
+    base = comparison['base_commit']['sha']
+    commits = comparison['commits']
+    if (comparison['status'] != 'ahead' or len(commits) != 1
+            or not re.fullmatch('[0-9a-f]{40}', base)
+            or [p['sha'] for p in commits[0]['parents']] != [base]
+            or not re.fullmatch('[0-9a-f]{40}', commits[0]['sha'])):
+        raise ValueError('No metadata publication directly after the patch tag')
+    origin = f"{raw}/{commits[0]['sha']}"
+    published = json.loads(fetch(f'{origin}/patches-bundle.json'))
+    url = f"https://github.com/{PATCH_REPO}/releases/download/{tag}/{bundle['name']}"
+    if (published.get('version') != expected or published.get('download_url') != url
+            or bundle['browser_download_url'] != url):
+        raise ValueError('Published metadata does not identify the official patch asset')
+    return json.loads(fetch(f'{origin}/patches-list.json'))
+
+
+def supports_channel(repo, tag, path, declaration):
+    # Both projects changed the MicroG package. Inspect tagged declarations as
+    # data only. Assembly and signing still verify the actual APK independently.
+    source = fetch(f'https://raw.githubusercontent.com/{repo}/{tag}/{path}').decode()
+    vendors = re.findall(rf'^\s*{re.escape(declaration)}\s*=\s*"([^"]+)"\s*$', source, re.MULTILINE)
+    if vendors == ['app.revanced']:
+        return True
+    if vendors != ['app.morphe']:
+        raise ValueError(f'Unknown MicroG package declaration in {repo} {tag}')
+    print(f'::warning::{repo} {tag} targets app.morphe.android.gms. '
+          'Blue M requires app.revanced.android.gms. Checking compatible stable releases.')
+    return False
+
+
+def resolve_patches(published_version):
+    # The support patch and its Kotlin source were renamed together.
+    names = {'GmsCore support': 'GmsCoreSupportPatch', 'MicroG support': 'MicroGSupportPatch'}
+    for release in stable_candidates(PATCH_REPO, published_version):
+        bundle = asset(release, r'.+\.mpp')
+        metadata = patch_metadata(release, bundle)
+        selection = recommended(release, metadata)
+        matches = [names[p['name']] for p in metadata['patches']
+                   if p.get('default') is True and p.get('name') in names
+                   and any(pkg.get('packageName') == 'com.google.android.youtube'
+                           for pkg in p.get('compatiblePackages') or [])]
+        if len(matches) != 1:
+            raise ValueError('Expected one default YouTube MicroG support patch')
+        path = f'patches/src/main/kotlin/app/morphe/patches/shared/misc/gms/{matches[0]}.kt'
+        if supports_channel(PATCH_REPO, release['tag_name'], path,
+                            'internal const val GMS_CORE_VENDOR_GROUP_ID'):
+            return release, bundle, metadata, selection
+    raise ValueError('No compatible stable patches at or above the published version')
+
+
+def resolve_microg(published):
+    for release in stable_candidates(MICROG_REPO, published['version_name']):
+        apk = asset(release, r'microg-[0-9.]+\.apk')
+        tag = release['tag_name']
+        if supports_channel(MICROG_REPO, tag, 'build.gradle', 'ext.basePackageName'):
+            if (tag.removeprefix('v') == published['version_name']
+                    and apk['digest'] != 'sha256:' + published['sha256']):
+                raise ValueError('Published MicroG digest changed')
+            return release, apk
+    raise ValueError('No compatible stable MicroG at or above the published version')
 
 
 def download_asset(value):
@@ -125,15 +228,13 @@ def current_channel():
 
 
 def probe(force=False):
-    releases = {key: stable_release(repo) for key, repo in {
-        'patches': 'MorpheApp/morphe-patches', 'desktop': 'MorpheApp/morphe-desktop',
-        'microg': 'MorpheApp/MicroG-RE'}.items()}
-    tag = releases['patches']['tag_name']
-    metadata = json.loads(fetch(f'https://raw.githubusercontent.com/MorpheApp/morphe-patches/{tag}/patches-list.json'))
-    selection = recommended(releases['patches'], metadata)
-    assets = {key: asset(releases[key], pattern) for key, pattern in {
-        'patches': r'.+\.mpp', 'desktop': r'morphe-desktop-.+-all\.jar', 'microg': r'microg-[0-9.]+\.apk'}.items()}
     current = current_channel()
+    microg, = [p for p in current['packages'] if p['package'] == 'app.revanced.android.gms']
+    releases = {'desktop': stable_release('MorpheApp/morphe-desktop')}
+    assets = {'desktop': asset(releases['desktop'], r'morphe-desktop-.+-all\.jar')}
+    releases['patches'], assets['patches'], metadata, selection = resolve_patches(
+        current['upstream']['patches_version'])
+    releases['microg'], assets['microg'] = resolve_microg(microg)
     digest = fingerprint(selection, assets)
     changed = force or current.get('client', {}).get('fingerprint') != digest
     plan = {'changed': changed, 'fingerprint': digest, 'selection': selection, 'assets': assets,
@@ -148,7 +249,8 @@ def probe(force=False):
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
             out.write('changed=' + str(changed).lower() + '\n')
-    print(json.dumps({'changed': changed, 'code': plan['code'], 'selection': selection}))
+    print(json.dumps({'changed': changed, 'code': plan['code'], 'selection': selection,
+                      'microg_version': plan['microg_version']}))
     return plan
 
 

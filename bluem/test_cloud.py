@@ -1,6 +1,7 @@
 import copy
 import base64
 import json
+import cloud
 from cloud import current_channel
 import unittest
 import tempfile
@@ -9,6 +10,113 @@ from unittest.mock import patch
 import hashlib
 from cloud import fetch_tool
 from cloud import asset, next_code, variants, validate_source, validate_patch_result, GOOGLE_CERTS, ABIS
+
+
+class ReleaseResolutionTest(unittest.TestCase):
+    def release(self, tag, name, repo=cloud.PATCH_REPO):
+        url = f'https://github.com/{repo}/releases/download/{tag}/{name}'
+        return {'tag_name': tag, 'draft': False, 'prerelease': False,
+                'assets': [{'name': name, 'browser_download_url': url, 'digest': 'sha256:' + 'a' * 64}]}
+
+    def metadata(self, version, name):
+        target = {'version': '21.23.492', 'isExperimental': False, 'minSdk': 28}
+        package = {'packageName': 'com.google.android.youtube', 'targets': [target]}
+        return {'version': version, 'patches': [
+            {'name': name, 'default': True, 'compatiblePackages': [package]}]}
+
+    def setUp(self):
+        # v2.8.0 tagged the dev list, then published both JSON files in a child commit.
+        self.latest = self.release('v2.8.0', 'patches-2.8.0.mpp')
+        self.base = '1' * 40
+        self.child = '2' * 40
+        self.raw = f'https://raw.githubusercontent.com/{cloud.PATCH_REPO}'
+        self.api = f'https://api.github.com/repos/{cloud.PATCH_REPO}'
+        self.source = 'patches/src/main/kotlin/app/morphe/patches/shared/misc/gms'
+        self.comparison = {'status': 'ahead', 'base_commit': {'sha': self.base},
+                           'commits': [{'sha': self.child, 'parents': [{'sha': self.base}]}]}
+        self.bundle = {'version': '2.8.0', 'download_url': self.latest['assets'][0]['browser_download_url']}
+        self.published = self.metadata('2.8.0', 'MicroG support')
+        self.files = {
+            f'{self.api}/releases/latest': self.latest,
+            f'{self.raw}/v2.8.0/patches-list.json': self.metadata('2.8.0-dev.7', 'MicroG support'),
+            f'{self.api}/compare/v2.8.0...main?per_page=1': self.comparison,
+            f'{self.raw}/{self.child}/patches-bundle.json': self.bundle,
+            f'{self.raw}/{self.child}/patches-list.json': self.published,
+            f'{self.raw}/v2.8.0/{self.source}/MicroGSupportPatch.kt':
+                b'internal const val GMS_CORE_VENDOR_GROUP_ID = "app.morphe"',
+        }
+        def fetch(url):
+            response = self.files[url]
+            return response if isinstance(response, bytes) else json.dumps(response).encode()
+        self.enterContext(patch('cloud.fetch', side_effect=fetch))
+        self.log = self.enterContext(patch('cloud.print'))
+
+    def test_release_commit_pins_both_documents_and_keeps_exact_version(self):
+        metadata = cloud.patch_metadata(self.latest, self.latest['assets'][0])
+        self.assertEqual(metadata, self.published)
+        self.assertEqual(cloud.recommended(self.latest, metadata)['patches_version'], '2.8.0')
+        self.published['version'] = '2.8.0-dev.7'
+        with self.assertRaisesRegex(ValueError, 'match the verified release tag'):
+            cloud.resolve_patches('2.7.0')
+
+    def test_unrelated_commit_and_different_bundle_cannot_resolve_a_mismatch(self):
+        for change in ({'status': 'diverged'}, {'commits': []},
+                       {'commits': [{'sha': self.child, 'parents': [{'sha': '3' * 40}]}]},
+                       {'commits': [{'sha': 'main', 'parents': [{'sha': self.base}]}]}):
+            with patch.dict(self.comparison, change), self.assertRaises(ValueError):
+                cloud.resolve_patches('2.7.0')
+        for change in ({'version': '2.7.0'}, {'download_url': 'https://example.com/other.mpp'}):
+            with patch.dict(self.bundle, change), self.assertRaises(ValueError):
+                cloud.resolve_patches('2.7.0')
+
+    def test_package_migration_selects_latest_compatible_stable_release_above_floor(self):
+        compatible = self.release('v2.7.1', 'patches-2.7.1.mpp')
+        self.files[f'{self.api}/releases?per_page=30&page=1'] = (
+            [self.latest, dict(compatible, draft=True)] + [dict(compatible, prerelease=True)] * 28)
+        self.files[f'{self.api}/releases?per_page=30&page=2'] = [compatible]
+        self.files[f'{self.raw}/v2.7.1/patches-list.json'] = self.metadata('2.7.1', 'GmsCore support')
+        self.files[f'{self.raw}/v2.7.1/{self.source}/GmsCoreSupportPatch.kt'] = (
+            b'internal const val GMS_CORE_VENDOR_GROUP_ID = "app.revanced"')
+        release, bundle, metadata, selection = cloud.resolve_patches('2.7.0')
+        self.assertIn('v2.8.0 targets app.morphe.android.gms', self.log.call_args.args[0])
+        self.assertEqual(release, compatible)
+        self.assertEqual(bundle, compatible['assets'][0])
+        self.assertEqual(metadata['version'], selection['patches_version'])
+        self.assertEqual(selection['patches_version'], '2.7.1')
+        with self.assertRaisesRegex(ValueError, 'No compatible'):
+            cloud.resolve_patches('2.7.2')
+
+    def test_missing_digest_or_ambiguous_support_never_searches_older_releases(self):
+        with patch.dict(self.latest['assets'][0], digest=None), self.assertRaisesRegex(ValueError, 'digest'):
+            cloud.resolve_patches('2.7.0')
+        self.published['patches'] *= 2
+        with self.assertRaisesRegex(ValueError, 'one default YouTube'):
+            cloud.resolve_patches('2.7.0')
+        self.log.assert_not_called()
+
+    def test_microg_migration_checks_digest_and_keeps_detecting_updates(self):
+        api = f'https://api.github.com/repos/{cloud.MICROG_REPO}'
+        raw = f'https://raw.githubusercontent.com/{cloud.MICROG_REPO}'
+        latest = self.release('8.0.0', 'microg-8.0.0.apk', cloud.MICROG_REPO)
+        previous = self.release('7.6.2', 'microg-7.6.2.apk', cloud.MICROG_REPO)
+        published = {'version_name': '7.6.2', 'sha256': 'a' * 64}
+        self.files.update({
+            f'{api}/releases/latest': latest,
+            f'{raw}/8.0.0/build.gradle': b'    ext.basePackageName = "app.morphe"',
+            f'{api}/releases?per_page=30&page=1': [latest, previous],
+            f'{raw}/7.6.2/build.gradle': b'    ext.basePackageName = "app.revanced"',
+        })
+        self.assertEqual(cloud.resolve_microg(published)[0], previous)
+        with self.assertRaisesRegex(ValueError, 'digest changed'):
+            cloud.resolve_microg(dict(published, sha256='b' * 64))
+        self.files[f'{raw}/8.0.0/build.gradle'] = b'ext.basePackageName = "unknown"'
+        with self.assertRaisesRegex(ValueError, 'Unknown MicroG'):
+            cloud.resolve_microg(published)
+        self.files[f'{raw}/8.0.0/build.gradle'] = b'ext.basePackageName = "app.revanced"'
+        self.assertEqual(cloud.resolve_microg(published)[0], latest)
+        with self.assertRaisesRegex(ValueError, 'predates'):
+            cloud.resolve_microg(dict(published, version_name='8.0.1'))
+
 
 class CloudPolicyTest(unittest.TestCase):
     def test_probe_reads_published_main_even_when_raw_cdn_is_stale(self):
