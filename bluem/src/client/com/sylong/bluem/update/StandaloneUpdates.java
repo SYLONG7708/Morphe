@@ -29,7 +29,23 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     private volatile boolean busy, downloading;
     private boolean manualCheck, installRequested, waitingForSourceReturn;
     private ApkTransfer activeTransfer;
-    private long lastCheck, dismissedUntil;
+    private long lastCheck, dismissedUntil, lastSuccessfulCheck = -1;
+    private boolean playbackDeferred, automaticTransfer, pausedForMedia, userPaused;
+    // Runs on the main looper only during an automatic transfer. Network I/O and
+    // disconnect remain on the existing workers. Never snooze a playback deferral.
+    private final Runnable observeTransfer = new Runnable() {
+        @Override public void run() {
+            if (!automaticTransfer || !downloading || activeTransfer == null || userPaused || pausedForMedia) return;
+            if (UpdatePolicy.yieldDownload(automaticTransfer, downloading, userPaused, PlaybackRecovery.isPlaybackActive())) {
+                pausedForMedia = true;
+                ApkTransfer transfer = activeTransfer;
+                workerCancel.execute(transfer::cancel);
+                Log.i(TAG, "AUTO_DOWNLOAD_YIELDED_TO_PLAYBACK");
+                return;
+            }
+            main.postDelayed(this, 1000);
+        }
+    };
     private long nextCheck;
     private boolean refreshPending, externalInFlight;
     private long rateTime, rateBytes;
@@ -191,8 +207,28 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         return release;
     }
 
+    private void waitForPlayback() {
+        playbackDeferred = true;
+        manualCheck = false;
+        nextCheck = 0;
+        prefs.edit().putString("update_status", "waiting_for_playback_idle").apply();
+        display(Stage.IDLE, "播放結束後會自動繼續更新。");
+        Log.i(TAG, "UPDATE_DEFERRED_ACTIVE_PLAYBACK");
+    }
+    private boolean recentAutomaticCheck() {
+        return UpdatePolicy.recentAutomaticCheck(SystemClock.elapsedRealtime(), lastSuccessfulCheck,
+            stage == Stage.CURRENT, manualCheck || playbackDeferred || externalInFlight,
+            ready != null || InstallResultReceiver.pendingAction != null
+                || !prefs.getString("ready_package", "").isEmpty());
+    }
     private void check() {
         if (busy || downloading || activity() == null || externalInFlight) return;
+        if (playbackDeferred) {
+            if (!manualCheck && PlaybackRecovery.isPlaybackActive()) return;
+            playbackDeferred = false;
+            nextCheck = 0;
+            refreshPending = true;
+        }
         if (InstallResultReceiver.pendingAction != null && presentConfirmation()) return;
         if (prefs.getBoolean("install_receipt_unread", false)) prefs.edit().remove("install_receipt_unread").apply();
         if (SystemClock.elapsedRealtime() < nextCheck) return;
@@ -438,7 +474,16 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         }
     }
     /** One signed update feed owns both packages; do not show a second upstream prompt. */
-    public static void checkMicroG(Activity a) { attach(a); requestCheck(); }
+    public static void checkMicroG(Activity a) {
+        attach(a);
+        StandaloneUpdates value = instance;
+        if (value != null) value.main.postDelayed(() -> {
+            if (value.busy || value.downloading || value.recentAutomaticCheck()
+                    || value.stage == Stage.RETRY || value.stage == Stage.PAUSED) return;
+            value.nextCheck = 0;
+            value.check();
+        }, 3100);
+    }
     static void qaOpenMicroG() {
         StandaloneUpdates value = instance;
         if (BuildConfig.QA && value != null && value.activity() != null)
@@ -531,8 +576,8 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         main.post(() -> {
             busy = false; latest = release; ready = null;
             if (candidate == null) {
-                prefs.edit().remove("accepted_sequence").commit();
-                prefs.edit().putString("update_status", evaluatedStatus).apply();
+                lastSuccessfulCheck = SystemClock.elapsedRealtime();
+                prefs.edit().remove("accepted_sequence").putString("update_status", evaluatedStatus).apply();
                 Log.i(TAG, "UPDATE_EVALUATED " + evaluatedStatus + " " + release.sequence);
                 if (manualCheck || SystemClock.elapsedRealtime() >= nextRecommendation) {
                     nextRecommendation = SystemClock.elapsedRealtime() + 1800000L;
@@ -544,10 +589,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
             }
             if (activity() == null) { nextCheck = 0; return; }
             if (PlaybackRecovery.isPlaybackActive()) {
-                display(Stage.IDLE, "播放結束後會自動繼續更新。");
-                Log.i(TAG, "UPDATE_DEFERRED_ACTIVE_PLAYBACK");
-                nextCheck = SystemClock.elapsedRealtime() + 60000;
-                prefs.edit().putString("update_status", "waiting_for_playback_idle").apply();
+                waitForPlayback();
                 return;
             }
             if (!manualCheck && SystemClock.elapsedRealtime() < dismissedUntil) {
@@ -606,7 +648,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                 break;
             case DOWNLOAD:
                 title = "正在下載 " + progressLabel;
-                message = "下載完成後會自動驗證，並在閒置時開啟安裝畫面。";
+                message = automaticTransfer ? "播放影片時會暫停自動下載，閒置後繼續。" : "下載完成後會自動驗證，並在閒置時開啟安裝畫面。";
                 percent = progressValue;
                 firstLabel = "背景下載";
                 first = center::finish;
@@ -647,6 +689,10 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                 break;
             case CURRENT:
                 title = "up_to_date".equals(prefs.getString("update_status", "")) ? "已是最新版本" : "更新檢查完成";
+                if (!center.isFirstRun() && !prefs.getBoolean("stream_js_supported", true)
+                        && "waiting_for_network_or_update".equals(prefs.getString("recovery_status", ""))) {
+                    message += "\n若長片持續停住，請檢查網路及車機支援的 WebView 更新。";
+                }
                 firstLabel = "重新檢查";
                 first = this::manualCheck;
                 if (center.isFirstRun() && installed(UpdatePolicy.MICROG) != null && !StartupSupport.hasService(a)) {
@@ -674,7 +720,10 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
 
     private void cancelDownload() {
         ApkTransfer transfer = activeTransfer;
-        if (transfer != null) workerCancel.execute(transfer::cancel);
+        if (transfer != null) {
+            userPaused = true;
+            workerCancel.execute(transfer::cancel);
+        }
     }
 
     private final ExecutorService workerCancel = Executors.newSingleThreadExecutor();
@@ -685,6 +734,9 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         ApkTransfer transfer = new ApkTransfer(item.url, item.size, BuildConfig.QA);
         activeTransfer = transfer;
         downloading = true;
+        automaticTransfer = !manualCheck;
+        pausedForMedia = false; userPaused = false;
+        if (automaticTransfer) main.postDelayed(observeTransfer, 500);
         progressLabel = item.label;
         progressValue = 0;
         rateTime = rateBytes = 0;
@@ -748,7 +800,9 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                 Log.w(TAG, "DOWNLOAD_FAILED " + e.getClass().getSimpleName() + ": " + e.getMessage());
                 prefs.edit().remove("accepted_sequence").commit();
                 main.post(() -> {
+                    boolean yielded = pausedForMedia && !userPaused && !(e instanceof SecurityException);
                     finishProgress();
+                    if (yielded) { waitForPlayback(); return; }
                     nextCheck = SystemClock.elapsedRealtime() + 60000;
                     prefs.edit().putString("update_status", "download_retry_later").apply();
                     manualCheck = false;
@@ -763,6 +817,9 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     }
 
     private void finishProgress() {
+        main.removeCallbacks(observeTransfer);
+        automaticTransfer = false;
+        pausedForMedia = false; userPaused = false;
         downloading = false;
         activeTransfer = null;
     }
@@ -985,7 +1042,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         current = new WeakReference<>(a); resumed = true;
         Log.i(TAG, "WATCH_ACTIVITY_RESUMED " + a.getClass().getSimpleName());
         if (!(a instanceof SetupActivity)) PlaybackRecovery.resume(a);
-        boolean launch = checkOnOpen || !(a instanceof SetupActivity);
+        boolean launch = (checkOnOpen || !(a instanceof SetupActivity)) && !recentAutomaticCheck();
         if (externalInFlight) {
             externalInFlight = false;
             nextCheck = 0; // A cancelled system UI must never automatically open in a loop.

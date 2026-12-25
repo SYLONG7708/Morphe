@@ -45,6 +45,19 @@ public final class PlaybackSignals {
         if (paused || blocked || (recoveryWaiting && (error || loading || stalled))) return false;
         return error || loading || playerOpen;
     }
+    /** Android PlaybackState transport states remain authoritative while the UI detaches. */
+    public static boolean liveTransport(int mediaState, boolean recoveryWaiting) {
+        return mediaState == 3 || mediaState == 4 || mediaState == 5
+            || (!recoveryWaiting && (mediaState == 6 || mediaState == 8))
+            || mediaState == 9 || mediaState == 10 || mediaState == 11;
+    }
+    public static boolean safeRuntimeChange(boolean foreground, String type, String state,
+            int mediaState, boolean active, boolean moving) {
+        if (!foreground || active || moving || type == null || liveTransport(mediaState, false)) return false;
+        if (!("NONE".equals(type) || "null".equals(type) || type.endsWith("_DISMISSED"))) return false;
+        return !"PLAYING".equals(state) && !"BUFFERING".equals(state) && !"PAUSED".equals(state)
+            && mediaState != 2 && mediaState != 7;
+    }
     public static boolean playerOpen(String id, String type, String state, int mediaState) {
         if (id == null || !id.matches("[A-Za-z0-9_-]{11}")) return false;
         // The home feed preloads video IDs while PlayerType is NONE and VideoState is null.

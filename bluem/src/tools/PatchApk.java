@@ -110,7 +110,7 @@ public final class PatchApk {
         receiver.getOrCreateAndroidAttribute("exported", android.R.attr.exported).setValueAsBoolean(false);
         ResXmlElement meta = app.newElement("meta-data");
         meta.getOrCreateAndroidAttribute("name", android.R.attr.name).setDataAsString("com.sylong.bluem.UPDATE_CLIENT_REVISION");
-        meta.getOrCreateAndroidAttribute("value", android.R.attr.value).setDataAsString("16");
+        meta.getOrCreateAndroidAttribute("value", android.R.attr.value).setDataAsString("17");
         PatchLiveBridgeManifest.apply(m, qa);
         if (qa) {
             ResXmlElement qaReceiver = app.newElement("receiver");

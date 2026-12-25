@@ -22,6 +22,18 @@ public final class ClientPolicyTest {
         List<String> modern = ClientPolicy.compatible(legacy, available, js, true);
         check(modern.get(0).equals("TV_SABR") && modern.contains("VISIONOS_1_02"), "modern runtime retains signed order and independent fallback");
         check(ClientPolicy.choose(Collections.emptyList(), "TV_SABR", "TV_SIMPLY", failures, 10)==null, "no compatible runtime fails closed");
+        check(!ClientPolicy.reuseAutomaticHistory(false, false, false), "no remembered capability on first install");
+        check(!ClientPolicy.reuseAutomaticHistory(false, true, true), "legacy success without runtime proof");
+        check(ClientPolicy.reuseAutomaticHistory(true, false, false), "retain working old runtime");
+        check(ClientPolicy.reuseAutomaticHistory(true, true, true), "retain working modern runtime");
+        check(!ClientPolicy.reuseAutomaticHistory(true, false, true), "discard old evidence after capability gain");
+        check(!ClientPolicy.reuseAutomaticHistory(true, true, false), "discard modern evidence after capability loss");
+        String stale = ClientPolicy.reuseAutomaticHistory(true, false, true) ? "VISIONOS_1_02" : "";
+        check("TV_SABR".equals(ClientPolicy.choose(modern, "", stale, failures, 200)), "upgrade rechecks signed default");
+        check("ANDROID_CREATOR".equals(ClientPolicy.choose(modern, "ANDROID_CREATOR", stale, failures, 200)), "manual selection survives migration");
+        check("TV_SABR".equals(ClientPolicy.choose(modern, "ANDROID_CREATOR", stale, failures, 10)), "upgrade respects existing cooldowns");
+        check("ANDROID_CREATOR".equals(ClientPolicy.choose(modern, "", "ANDROID_CREATOR", failures, 200)), "verified fallback survives normal relaunch");
+        check("VISIONOS_1_02".equals(ClientPolicy.choose(old, "TV_SABR", "TV_SIMPLY", failures, 200)), "downgrade filters both incompatible preferences");
         available.remove("VISIONOS_1_02");
         check(ClientPolicy.compatible(legacy, available, js, false).equals(Arrays.asList("ANDROID_CREATOR")), "removed upstream enums are never selected");
         check(!ClientPolicy.compatible(Arrays.asList("UNTRUSTED", "TV_SABR", "TV_SABR"), available, js, true).contains("UNTRUSTED"), "untrusted client rejected");

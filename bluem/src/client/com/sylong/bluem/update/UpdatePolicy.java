@@ -19,7 +19,7 @@ public final class UpdatePolicy {
     public static final int MAX_MANIFEST = 131072;
     public static final int MAX_UPSTREAM = 2 * 1024 * 1024;
     public static final String POLICY = "morphe-recommended-stable";
-    public static final int MIN_RECOVERY_REVISION = 16;
+    public static final int MIN_RECOVERY_REVISION = 17;
     public static boolean preservesRecovery(String pkg, int revision) {
         return MICROG.equals(pkg) || (YOUTUBE.equals(pkg) && revision >= MIN_RECOVERY_REVISION);
     }
@@ -68,6 +68,17 @@ public final class UpdatePolicy {
         return active || (elapsedMs >= 0 && elapsedMs < limit);
     }
 
+    // Only duplicate automatic checks on a recent, successful foreground visit
+    // may be coalesced. Installer readback, network recovery and user requests win.
+    public static boolean recentAutomaticCheck(long now, long lastSuccess, boolean current,
+            boolean urgent, boolean pending) {
+        return current && !urgent && !pending && lastSuccess >= 0 && now >= lastSuccess
+            && now - lastSuccess < 30000;
+    }
+    public static boolean yieldDownload(boolean automatic, boolean downloading,
+            boolean userPaused, boolean activeMedia) {
+        return automatic && downloading && !userPaused && activeMedia;
+    }
     /** Open the installer only while a real foreground screen owns the request. */
     public static boolean mayPresent(boolean resumed, boolean interactive, boolean playing,
             boolean deferred, boolean alreadyPresented) {

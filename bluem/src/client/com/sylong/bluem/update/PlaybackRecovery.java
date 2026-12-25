@@ -92,8 +92,18 @@ public final class PlaybackRecovery {
                 if (value.getClass().getField("requireJS").getBoolean(value)) jsClients.add(name);
             } catch (IllegalArgumentException unavailableClient) { /* Upstream removed a client. */ }
         }
-        prefs.edit().putBoolean("stream_js_supported", jsSupported)
-            .putString("compatible_clients", String.join(",", order())).apply();
+        boolean reuse = ClientPolicy.reuseAutomaticHistory(prefs.contains("stream_js_supported"),
+                prefs.getBoolean("stream_js_supported", false), jsSupported);
+        SharedPreferences.Editor state = prefs.edit().putBoolean("stream_js_supported", jsSupported)
+            .putString("compatible_clients", String.join(",", order()));
+        if (!reuse) {
+            state.remove("healthy_client").remove("healthy_client_long");
+            if ("healthy".equals(prefs.getString("recovery_status", ""))) state.remove("recovery_status");
+            observedClient = "";
+            observedSince = healthySince = 0;
+            Log.i(TAG, "PLAYBACK_CAPABILITY_RECHECK");
+        }
+        state.apply();
         Log.i(TAG, "CAPABILITIES javascript=" + jsSupported + " clients=" + order());
     }
     private static String actualClient() {
@@ -176,7 +186,7 @@ public final class PlaybackRecovery {
                 applyClient(initial);
                 available = true;
                 Log.i(TAG, "READY interval_ms=1000 buffering_ms=" + timeout());
-            } catch (Exception e) {
+            } catch (Exception | LinkageError e) {
                 prefs.edit().putString("recovery_status", "compatibility_update_required").apply();
                 Log.w(TAG, "UNAVAILABLE " + e.getClass().getSimpleName());
             }
@@ -188,23 +198,29 @@ public final class PlaybackRecovery {
     }
     public static boolean isPlaybackActive() {
         long now = SystemClock.elapsedRealtime();
-        if (BuildConfig.RECOVERY_AVAILABLE) return activePlayback || now < activeUntil;
+        if (activePlayback || now < activeUntil) return true;
         if (app == null) return false;
         PlaybackState media = mediaState(activity.get(), now);
-        if (media != null && (media.getState() == PlaybackState.STATE_PLAYING
-                || media.getState() == PlaybackState.STATE_BUFFERING
-                || media.getState() == PlaybackState.STATE_CONNECTING)) return true;
+        // Recheck the live session at the installation boundary, including the
+        // first second of a new video, while the periodic sample can still be stale.
+        if (media != null && PlaybackSignals.liveTransport(media.getState(), policy.waiting())) return true;
+        if (available && (policy.waiting() || (media != null
+                && (media.getState() == PlaybackState.STATE_PAUSED || media.getState() == PlaybackState.STATE_STOPPED)))) {
+            return false;
+        }
         try {
             String state = String.valueOf(call(STATE, "getCurrent"));
             return "PLAYING".equals(state) || "BUFFERING".equals(state);
-        } catch (Exception unavailable) {
+        } catch (Exception | LinkageError unavailable) {
             return false;
         }
     }
     public static boolean online(Context context) {
-        ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-        NetworkCapabilities caps = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
-        return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        try {
+            ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkCapabilities caps = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (RuntimeException restricted) { return false; }
     }
     private static long timeout() { return Math.max(4000, Math.min(30000, prefs.getLong("buffering_ms", 6000))); }
     private static boolean loading(Activity a) {
@@ -330,7 +346,7 @@ public final class PlaybackRecovery {
     private static final Runnable tick = new Runnable() {
         @Override public void run() {
             try { sample(); }
-            catch (Exception e) { Log.w(TAG, "SAMPLE_SKIPPED " + e.getClass().getSimpleName()); }
+            catch (Exception | LinkageError e) { Log.w(TAG, "SAMPLE_SKIPPED " + e.getClass().getSimpleName()); }
             finally { handler.postDelayed(this, 1000); }
         }
     };
@@ -370,13 +386,23 @@ public final class PlaybackRecovery {
             else position = PlaybackSignals.resumePosition(position, id.equals(currentVideo) ? lastGoodPosition : 0, error);
         }
         boolean progressing = PlaybackSignals.progressing(previousPosition, position);
+        if (StreamRuntime.pending() && PlaybackSignals.safeRuntimeChange(
+                a != null && !a.isFinishing() && !a.isDestroyed() && a.hasWindowFocus(),
+                type, state, mediaCode, activePlayback || now < activeUntil || spinner || error || blocked, progressing)
+                && StreamRuntime.adoptAtIdle()) {
+            inspectCapabilities();
+            String compatible = selectInitialClient();
+            if (compatible != null && !compatible.equals(chosen)) applyClient(compatible);
+            Log.i(TAG, "SCRIPT_RUNTIME_READY_AT_IDLE");
+        }
         if (progressing || Math.abs(position - previousPosition) >= 250 || paused || spinner || lastProgressAt == 0)
             lastProgressAt = now;
         boolean silentStall = mediaCode == PlaybackState.STATE_PLAYING && now - lastProgressAt >= 20000;
         // Some upstream builds leave VideoState null until the first pause/resume event.
         // Progress and an open player still block installation, including Shorts/background audio.
         activePlayback = PlaybackSignals.activePlayback(paused, progressing, blocked, policy.waiting(), error,
-            spinner, silentStall, PlaybackSignals.playerOpen(id, type, state, mediaCode));
+            spinner, silentStall, PlaybackSignals.playerOpen(id, type, state, mediaCode))
+            || (!blocked && !error && !silentStall && PlaybackSignals.liveTransport(mediaCode, policy.waiting()));
         if (activePlayback) activeUntil = now + 30000;
         if (!id.isEmpty() && !id.equals(currentVideo)) {
             currentVideo = id; tried.clear(); healthyVideo = id; healthySince = now; lastGoodPosition = 0;

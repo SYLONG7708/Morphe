@@ -1,0 +1,4 @@
+# Preserve the exact signed bytes on Windows and Linux checkouts.
+blue-m-stable.json -text
+blue-m-stable.json.sig -text
+blue-m-stable.json.bundle -text

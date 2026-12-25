@@ -28,10 +28,16 @@ public final class ClientPolicy {
         if (!lastManaged.isEmpty() && !lastManaged.equals(reported)) return reported;
         return explicit;
     }
-    public static String choose(List<String> compatible, String healthy, String selected,
+    // A remembered success is evidence only for the runtime capability that produced it.
+    // User choices, signed policy, current cooldowns and the retry budget are independent.
+    public static boolean reuseAutomaticHistory(boolean known, boolean previousJs, boolean currentJs) {
+        return known && previousJs == currentJs;
+    }
+
+    public static String choose(List<String> compatible, String explicit, String healthy,
             Map<String, Long> blockedUntil, long now) {
         List<String> candidates = new ArrayList<>();
-        candidates.add(healthy); candidates.add(selected); candidates.addAll(compatible);
+        candidates.add(explicit); candidates.add(healthy); candidates.addAll(compatible);
         for (String value : candidates) {
             Long until = blockedUntil.get(value);
             if (compatible.contains(value) && (until == null || until <= now)) return value;

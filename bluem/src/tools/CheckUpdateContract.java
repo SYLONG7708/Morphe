@@ -126,7 +126,7 @@ public final class CheckUpdateContract {
      ResXmlAttribute capability=element.searchAttributeByResourceId(android.R.attr.supportsPictureInPicture);
      manualPip=capability!=null&&capability.getDataAsBoolean();
     }
-    if("com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(n))revision="16".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
+    if("com.sylong.bluem.UPDATE_CLIENT_REVISION".equals(n))revision="17".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.LIVE_BRIDGE".equals(n))liveMetadata="1".equals(element.searchAttributeByResourceId(android.R.attr.value).getDataAsString());
     if("com.sylong.bluem.live.LiveResolveService".equals(n)){
      liveServices++;require(element.searchAttributeByResourceId(android.R.attr.exported).getData()!=0,"Partner service must support explicit binding");

@@ -1,7 +1,8 @@
 import com.sylong.bluem.update.PlaybackSignals;
 import com.sylong.bluem.update.PlaybackSignals.Failure;
 public final class PlaybackSignalsTest {
-    static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+    static int checks;
+    static void check(boolean ok,String message){if(!ok)throw new AssertionError(message); checks++;}
     public static void main(String[] args) {
         check(PlaybackSignals.watchActivity("com.google.android.apps.youtube.app.watchwhile.InternalMainActivity"),"internal playback page remains watched");
         check(!PlaybackSignals.watchActivity("com.google.android.apps.youtube.app.settings.SettingsActivity"),"settings page excluded");
@@ -36,6 +37,24 @@ public final class PlaybackSignalsTest {
         check(PlaybackSignals.playerOpen("jNQXAC9IVRw","NONE","null",3),"background audio remains protected");
         check(PlaybackSignals.playerOpen("jNQXAC9IVRw","SHORTS","PLAYING",-1),"Shorts playback remains protected");
         check(!PlaybackSignals.playerOpen("bad","NONE","null",-1),"invalid prefetch ID is not playback");
-        System.out.println("PlaybackSignalsTest: 33 lifecycle/error/media/position/update-idle regressions PASS");
+        check(!PlaybackSignals.safeRuntimeChange(true,null,"null",-1,false,false),"missing player type is not verified idle");
+        for (int media : new int[]{3,4,5,6,8,9,10,11}) {
+            check(PlaybackSignals.liveTransport(media,false),"live session must protect update gate " + media);
+            check(!PlaybackSignals.safeRuntimeChange(true,"NONE","null",media,false,false),"hidden session protects runtime " + media);
+        }
+        for (int media : new int[]{-1,0,1,2,7})
+            check(!PlaybackSignals.liveTransport(media,false),"inactive session " + media);
+        check(PlaybackSignals.liveTransport(3,true),"playing beats earlier failed recovery");
+        check(!PlaybackSignals.liveTransport(6,true),"exhausted buffering can get an idle repair");
+        check(PlaybackSignals.safeRuntimeChange(true,"NONE","null",-1,false,false),"fresh home adopts verified WebView result");
+        check(PlaybackSignals.safeRuntimeChange(true,"WATCH_WHILE_DISMISSED","ENDED",1,false,false),"dismissed player permits re-evaluation");
+        check(!PlaybackSignals.safeRuntimeChange(false,"NONE","null",-1,false,false),"never change runtime from background");
+        check(!PlaybackSignals.safeRuntimeChange(true,"WATCH_WHILE_FULLSCREEN","null",-1,false,false),"foreground video remains intact");
+        check(!PlaybackSignals.safeRuntimeChange(true,"SHORTS","null",-1,false,false),"short player remains intact");
+        check(!PlaybackSignals.safeRuntimeChange(true,"NONE","PLAYING",-1,false,false),"unreported background audio remains protected");
+        check(!PlaybackSignals.safeRuntimeChange(true,"NONE","null",2,false,false),"do not interrupt a paused session");
+        check(!PlaybackSignals.safeRuntimeChange(true,"NONE","null",-1,true,false),"grace period respected");
+        check(!PlaybackSignals.safeRuntimeChange(true,"NONE","null",-1,false,true),"advancing playhead beats stale home UI");
+        System.out.println("PlaybackSignalsTest: " + checks + " lifecycle/error/media/position/update-idle regressions PASS");
     }
 }
