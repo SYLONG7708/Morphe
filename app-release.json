@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-25T09:22:28Z",
+  "created_at": "2026-12-25T12:40:06Z",
   "description": "SyMorphe signed stable release",
-  "download_url": "https://github.com/SYLONG7708/Morphe/releases/download/symorphe-v1.1.409/SyMorphe-1.1.409-licensed.apk",
-  "signature_download_url": "https://github.com/SYLONG7708/Morphe/releases/download/symorphe-v1.1.409/SyMorphe-1.1.409-licensed.apk.sig",
-  "version": "1.1.409"
+  "download_url": "https://github.com/SYLONG7708/Morphe/releases/download/symorphe-v1.1.410/SyMorphe-1.1.410-licensed.apk",
+  "signature_download_url": "https://github.com/SYLONG7708/Morphe/releases/download/symorphe-v1.1.410/SyMorphe-1.1.410-licensed.apk.sig",
+  "version": "1.1.410"
 }
