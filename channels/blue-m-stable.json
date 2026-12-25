@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "channel": "blue-m-stable",
-  "sequence": 2026100947,
-  "published_at": "2026-12-25T06:25:04.641017+00:00",
+  "sequence": 2026100948,
+  "published_at": "2026-12-25T20:08:47.556340+00:00",
   "upstream": {
     "policy": "morphe-recommended-stable",
     "patches_version": "2.7.0",
@@ -15,10 +15,10 @@
   "packages": [
     {
       "package": "app.morphe.android.youtube",
-      "version_code": 2026100947,
+      "version_code": 2026100948,
       "version_name": "21.23.492",
       "size": 212131102,
-      "sha256": "83f68f66ba3031b255d80b161a354bf164f48e71445d7e8efeb326fdfc07a1c4",
+      "sha256": "8f350b10d62621c867b6ba31eaa604e229113abf97315bdc87bc696696b48b65",
       "abis": [
         "arm64-v8a",
         "armeabi-v7a",
@@ -27,7 +27,7 @@
       ],
       "min_sdk": 28,
       "signer_sha256": "7cee829c140e3ba32767e541e98d99a87214b80c7b3095692549131a2d6ebf02",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100947/BlueM-21.23.492-2026100947.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100948/BlueM-21.23.492-2026100948.apk"
     },
     {
       "package": "app.revanced.android.gms",
@@ -43,7 +43,7 @@
       ],
       "min_sdk": 21,
       "signer_sha256": "0b6c9515afb195fac59601696ba0a7907a0b217ccf720b43148427ccf64343e7",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100947/MicroG-7.6.2.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100948/MicroG-7.6.2.apk"
     }
   ],
   "client": {
@@ -54,8 +54,8 @@
       "hot_methods": 38378,
       "sha256": "180481b37bb293183a8eb60cfc95b0d79d1f3fce078a9413f1940baa904509f1"
     },
-    "fingerprint": "8889f10b24709442028cd9fefa6f92d328bd6fc6aa36352353a63ed528b062bf",
-    "source_commit": "d428816f79bbe9da275b56761dbd4dc42dc75d9a"
+    "fingerprint": "7ac2164e36e10147b058950f3e5d9a81cce0009515f1d1bf4406a1c022dc5e63",
+    "source_commit": "a7dfbf852b4fdc9da0e4bfa769eabbb799addac6"
   },
   "playback": {
     "schema": 1,

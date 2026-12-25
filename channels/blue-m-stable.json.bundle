@@ -1,9 +1,9 @@
-CkcHYiYgNHjhH3Fj5KmscrqHPgWMeSKMGWsdRMkeMvZIQiWdYpME8AY1HpJMVKkA8ivAoWKD3iBgUTQSGYeJg7lOo2Y/Boh4eyeIhJWWenMCrqJ+lZnAPZv2ddAvwcAlx13jm7ozckhjPnH3VXJ0dyNtcLqhzcGJ7uWdVOE6qmZF3xPXN9bek1mNPf+GaV9ZE/UB2faEWW1+Jrxf3rugl3nTBZ/Fk/3qC3II8J9SXKrdaDsq768kiykMc5lBGkleRyQGDYSs8GHshQ6GINJ6vRb7OQKfIojFlbA8XDmtQp2Vaqxi7H5x4wBbsF4jdpqzdYSaeXCpw6ikSVte+51hRjAIIq+OHme5ZcT+PtbK12Q5Od3CHkDVMLGH5zpmMZhFsDG7MFiasYFtYAiJ+KqBUh06qqt4GZg/irjoypMP2285K2vnyvniXPfpHJuVWe5ofk9jrGP9NnNw4N4PrO5in/foqn1wDPLlsf8ldIZsJ1Bub3TCjONu7RnfcrwmIvz3gD6o1ljm8B/zG8TFhzZncbaFdiGAHpgA6yjUjsBKQRB6+la25rGe5OInLgs5U6y4mRfNVSdNMc6iMA6QCNp6irleg+iBTzMDedytM/Uh+yfnHnueWWZyBSZU1M0zO52Qfl3pbGXpZSnr+KYAXCwWNlFwOdaEHCdIgazRfn2Rp0U=
+DQ+iwLG7S9CIUX3hQWJDU7O2mg9aVylyudeVqYDQrVaZDoUio6ALIsPpYvH7JcLotL9pe0Yvl8A8lxLcJZLxwRg2PH3dGEMaU+R/qS9PSkpmGPhb2rqcGn0EgIPhA+M8LqkX9KIoJUwTA1rtSGGd1zWnmxkzfhESJFkhPzxPhKt8RlJrVtUtOYcifEvCztRUqrxntroWkgu8deGi69MvGb7QtQgcsRfR788rB6RI8kKrbYaGxMXtHM9/uo1c2afFuBhfKavqVX9WP7c3siPFzZR8HjjaetBlFNp/PfYnX1kjTUXNkAQsvW7zHYsmR7d1lUp3yCmLFmnS/A0Fqy9GnLSkNDsGMJ1jr+z3UutbiWdRvWO9IBckbggLynFieBzG5hn/MDUrAyFYvCzNrPpF63fVdrORBtAw4vM8TAhnViWiSgEn0LqFRBg/MOTNUHmZ1GCyjTPJgdb03C75UdZ8PCmPr3nG0pwzG7Y/KuHUpy1TpDv+tJvik9G7lalZ8sANs2sGXcGrcqjveCyOd1NpDuWlc0lTW1wBSymfwFrkZy1Aou46CqYYF55Uuqlsmmumwd4zXLIz0M2QhXJyqpBAiA/82xQrY7zBCqNRsuiWiLZHuKV78l36c3Rw763OzV8SP2q609mTuSWsy3QRAoEyePNqctwMpXvan7oiASAHZq0=
 {
   "schema": 1,
   "channel": "blue-m-stable",
-  "sequence": 2026100947,
-  "published_at": "2026-12-25T06:25:04.641017+00:00",
+  "sequence": 2026100948,
+  "published_at": "2026-12-25T20:08:47.556340+00:00",
   "upstream": {
     "policy": "morphe-recommended-stable",
     "patches_version": "2.7.0",
@@ -16,10 +16,10 @@ CkcHYiYgNHjhH3Fj5KmscrqHPgWMeSKMGWsdRMkeMvZIQiWdYpME8AY1HpJMVKkA8ivAoWKD3iBgUTQS
   "packages": [
     {
       "package": "app.morphe.android.youtube",
-      "version_code": 2026100947,
+      "version_code": 2026100948,
       "version_name": "21.23.492",
       "size": 212131102,
-      "sha256": "83f68f66ba3031b255d80b161a354bf164f48e71445d7e8efeb326fdfc07a1c4",
+      "sha256": "8f350b10d62621c867b6ba31eaa604e229113abf97315bdc87bc696696b48b65",
       "abis": [
         "arm64-v8a",
         "armeabi-v7a",
@@ -28,7 +28,7 @@ CkcHYiYgNHjhH3Fj5KmscrqHPgWMeSKMGWsdRMkeMvZIQiWdYpME8AY1HpJMVKkA8ivAoWKD3iBgUTQS
       ],
       "min_sdk": 28,
       "signer_sha256": "7cee829c140e3ba32767e541e98d99a87214b80c7b3095692549131a2d6ebf02",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100947/BlueM-21.23.492-2026100947.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100948/BlueM-21.23.492-2026100948.apk"
     },
     {
       "package": "app.revanced.android.gms",
@@ -44,7 +44,7 @@ CkcHYiYgNHjhH3Fj5KmscrqHPgWMeSKMGWsdRMkeMvZIQiWdYpME8AY1HpJMVKkA8ivAoWKD3iBgUTQS
       ],
       "min_sdk": 21,
       "signer_sha256": "0b6c9515afb195fac59601696ba0a7907a0b217ccf720b43148427ccf64343e7",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100947/MicroG-7.6.2.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100948/MicroG-7.6.2.apk"
     }
   ],
   "client": {
@@ -55,8 +55,8 @@ CkcHYiYgNHjhH3Fj5KmscrqHPgWMeSKMGWsdRMkeMvZIQiWdYpME8AY1HpJMVKkA8ivAoWKD3iBgUTQS
       "hot_methods": 38378,
       "sha256": "180481b37bb293183a8eb60cfc95b0d79d1f3fce078a9413f1940baa904509f1"
     },
-    "fingerprint": "8889f10b24709442028cd9fefa6f92d328bd6fc6aa36352353a63ed528b062bf",
-    "source_commit": "d428816f79bbe9da275b56761dbd4dc42dc75d9a"
+    "fingerprint": "7ac2164e36e10147b058950f3e5d9a81cce0009515f1d1bf4406a1c022dc5e63",
+    "source_commit": "a7dfbf852b4fdc9da0e4bfa769eabbb799addac6"
   },
   "playback": {
     "schema": 1,
