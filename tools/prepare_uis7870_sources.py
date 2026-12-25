@@ -9,6 +9,11 @@ from pathlib import Path
 
 
 PACKAGE_RE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$")
+MICROG_SERVICE = "play-services-core/src/main/kotlin/org/microg/gms/potokens/MorphePoTokensService.kt"
+STREAM_EXTENSION = (
+    "extensions/shared-youtube/library/src/main/java/app/morphe/extension/shared/spoof/"
+    "MicroGStreamSpoofingPatch.java"
+)
 
 
 def load_profile(path: Path) -> dict[str, str]:
@@ -56,6 +61,17 @@ def replace_once(path: Path, expected: str, replacement: str) -> None:
     if count != 1:
         raise ValueError(f"Expected exactly one match in {path}, found {count}: {expected!r}")
     path.write_text(text.replace(expected, replacement), encoding="utf-8", newline="\n")
+
+
+def replace_vendor(path: Path, key: str, expected: str, vendor: str) -> None:
+    declarations = [
+        line.strip() for line in path.read_text(encoding="utf-8").splitlines()
+        if re.match(rf"\s*{re.escape(key)}\s*=", line)
+    ]
+    original = f'{key} = "{expected}"'
+    if declarations != [original]:
+        raise ValueError(f"Expected exactly one {original} declaration in {path}")
+    replace_once(path, original, f'{key} = "{vendor}"')
 
 
 def replace_patch_name(path: Path) -> None:
@@ -134,21 +150,29 @@ def prepare_sources(
     derived_patch_version = f"{upstream_patch_version}.7870.{revision}"
     derived_microg_version = f"{upstream_microg_version}-7870.{revision}"
 
-    gms_patch = (
-        patches_dir
-        / "patches/src/main/kotlin/app/morphe/patches/shared/misc/gms"
-        / "GmsCoreSupportPatch.kt"
-    )
-    replace_once(
-        gms_patch,
-        'internal const val GMS_CORE_VENDOR_GROUP_ID = "app.revanced"',
-        f'internal const val GMS_CORE_VENDOR_GROUP_ID = "{vendor}"',
-    )
-    replace_once(
-        gms_patch,
-        'setAttribute("android:name", "app.revanced.MICROG_PACKAGE_NAME")',
-        'setAttribute("android:name", "$GMS_CORE_VENDOR_GROUP_ID.MICROG_PACKAGE_NAME")',
-    )
+    gms_dir = patches_dir / "patches/src/main/kotlin/app/morphe/patches/shared/misc/gms"
+    legacy = gms_dir / "GmsCoreSupportPatch.kt"
+    current = gms_dir / "MicroGSupportPatch.kt"
+    if current.is_file() == legacy.is_file():
+        raise ValueError("Expected exactly one supported MicroG patch source")
+    vendor_key = "internal const val GMS_CORE_VENDOR_GROUP_ID"
+    if current.is_file():
+        # 2.8 derives the prefix from the vendor and no longer writes MICROG_PACKAGE_NAME.
+        # Keep the selection key used by existing Managers for the output package check.
+        replace_vendor(current, vendor_key, "app.morphe", vendor)
+        replace_once(current, 'name = "MicroG support"', 'name = "GmsCore support"')
+        replace_once(
+            patches_dir / STREAM_EXTENSION,
+            'private static final String MORPHE_PACKAGE_NAME_PREFIX = "app.morphe.";',
+            f'private static final String MORPHE_PACKAGE_NAME_PREFIX = "{vendor}.";',
+        )
+    else:
+        replace_vendor(legacy, vendor_key, "app.revanced", vendor)
+        replace_once(
+            legacy,
+            'setAttribute("android:name", "app.revanced.MICROG_PACKAGE_NAME")',
+            'setAttribute("android:name", "$GMS_CORE_VENDOR_GROUP_ID.MICROG_PACKAGE_NAME")',
+        )
     youtube_constants = (
         patches_dir
         / "patches/src/main/kotlin/app/morphe/patches/youtube/misc/gms"
@@ -178,11 +202,17 @@ def prepare_sources(
     )
 
     microg_root_gradle = microg_dir / "build.gradle"
-    replace_once(
-        microg_root_gradle,
-        'ext.basePackageName = "app.revanced"',
-        f'ext.basePackageName = "{vendor}"',
+    microg_major = int(upstream_microg_version.partition(".")[0])
+    replace_vendor(
+        microg_root_gradle, "ext.basePackageName",
+        "app.morphe" if microg_major >= 8 else "app.revanced", vendor,
     )
+    if microg_major >= 8:
+        # The 8.x service checks the caller prefix independently of basePackageName.
+        replace_vendor(
+            microg_dir / MICROG_SERVICE, "private const val MORPHE_PACKAGE_NAME_PREFIX",
+            "app.morphe.", f"{vendor}.",
+        )
     replace_microg_version(
         microg_root_gradle,
         upstream_microg_version,

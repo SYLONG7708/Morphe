@@ -17,12 +17,21 @@ from derive_microg_runtime import derive_runtime
 GMS_CLASS = "app/morphe/patches/shared/misc/gms/GmsCoreSupportPatchKt.class"
 GMS_QUERIES_CLASS = "app/morphe/patches/all/misc/gms/GmsCorePackageQueriesPatchKt.class"
 YOUTUBE_GMS_CLASS = "app/morphe/patches/youtube/misc/gms/GmsCoreSupportPatchKt.class"
+MICROG_CLASS = "app/morphe/patches/shared/misc/gms/MicroGSupportPatchKt.class"
+YOUTUBE_MICROG_CLASS = "app/morphe/patches/youtube/misc/gms/MicroGSupportPatchKt.class"
+CLONE_CLASS = "app/morphe/patches/all/misc/clone/CloneAppPatchKt.class"
 YOUTUBE_GMS_CONSTANTS_CLASS = "app/morphe/patches/youtube/misc/gms/Constants.class"
 MANIFEST = "META-INF/MANIFEST.MF"
 GMS_EXTENSION = "extensions/shared-youtube.mpe"
+OLD_IDENTITIES = (
+    b"app.revanced", b"app.morphe.android.youtube", b"app.morphe.android.gms",
+    b"app.morphe.android.c2dm", b"app.morphe.android.apps.photos.api.mars",
+)
 
 
-def transform_class_utf8(class_bytes: bytes, old: bytes, new: bytes) -> tuple[bytes, int]:
+def transform_class_utf8(
+    class_bytes: bytes, old: bytes, new: bytes, *, exact: bool = False,
+) -> tuple[bytes, int]:
     if class_bytes[:4] != b"\xca\xfe\xba\xbe":
         raise ValueError("Target is not a Java class file")
 
@@ -42,8 +51,10 @@ def transform_class_utf8(class_bytes: bytes, old: bytes, new: bytes) -> tuple[by
             offset += 2
             value = class_bytes[offset : offset + length]
             offset += length
-            changed = value.replace(old, new)
-            replacements += value.count(old)
+            changed = value
+            if not exact or value == old:
+                changed = value.replace(old, new)
+                replacements += value.count(old)
             if len(changed) > 0xFFFF:
                 raise ValueError("Replacement exceeds Java class UTF-8 entry limit")
             output.extend(struct.pack(">H", len(changed)))
@@ -70,6 +81,25 @@ def transform_class_utf8(class_bytes: bytes, old: bytes, new: bytes) -> tuple[by
 
     output.extend(class_bytes[offset:])
     return bytes(output), replacements
+
+
+def derive_microg_class(data: bytes, vendor: bytes) -> bytes:
+    # 2.8 uses app.morphe for both the vendor and the extension's Java namespace.
+    # Match the inlined constants and Kotlin concatenation recipe, never class names.
+    suffixes = (
+        b"", b".", b".\x01", b".android.c2dm", b".android.apps.photos.api.mars",
+        b".android.gms", b".android.gms.SPOOFED_PACKAGE_NAME",
+        b".android.gms.SPOOFED_PACKAGE_SIGNATURE",
+    )
+    replacements = {b"app.morphe" + suffix: vendor + suffix for suffix in suffixes}
+    # Older Managers use this selection key to enforce the output package identity.
+    replacements[b"MicroG support"] = b"GmsCore support"
+    for old, new in replacements.items():
+        data, count = transform_class_utf8(data, old, new, exact=True)
+        if count != 1:
+            raise ValueError(f"Expected one MicroG constant {old!r}, found {count}")
+    data, _ = transform_class_utf8(data, b'"app.morphe."', b'"' + vendor + b'."')
+    return data
 
 
 def replace_manifest_once(text: str, old: str, new: str) -> str:
@@ -143,35 +173,34 @@ def derive_bundle(
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(source, "r") as source_zip:
         names = set(source_zip.namelist())
-        missing = {
-            GMS_CLASS,
-            YOUTUBE_GMS_CLASS,
-            YOUTUBE_GMS_CONSTANTS_CLASS,
-            MANIFEST,
-            GMS_EXTENSION,
-        } - names
+        current = bool(names & {MICROG_CLASS, YOUTUBE_MICROG_CLASS})
+        if current and names & {GMS_CLASS, YOUTUBE_GMS_CLASS}:
+            raise ValueError("Mixed GmsCore and MicroG support classes")
+        shared_class = MICROG_CLASS if current else GMS_CLASS
+        youtube_class = YOUTUBE_MICROG_CLASS if current else YOUTUBE_GMS_CLASS
+        required = {shared_class, youtube_class, YOUTUBE_GMS_CONSTANTS_CLASS, MANIFEST, GMS_EXTENSION}
+        if current:
+            required.add(GMS_QUERIES_CLASS)
+        missing = required - names
         if missing:
             raise ValueError(f"Official bundle is missing: {', '.join(sorted(missing))}")
 
-        derived_extension = derive_runtime(
-            source_zip.read(GMS_EXTENSION), profile["microgSignerSha256"]
-        )
-
-        original_class = source_zip.read(GMS_CLASS)
-        derived_class, replacements = transform_class_utf8(
-            original_class,
-            b"app.revanced",
-            vendor.encode("ascii"),
-        )
-        if replacements < 2:
-            raise ValueError(
-                f"Expected multiple GmsCore vendor constants, replaced only {replacements}"
+        original_class = source_zip.read(shared_class)
+        if current:
+            derived_class = derive_microg_class(original_class, vendor.encode("ascii"))
+        else:
+            derived_class, replacements = transform_class_utf8(
+                original_class, b"app.revanced", vendor.encode("ascii"),
             )
+            if replacements < 2:
+                raise ValueError(
+                    f"Expected multiple GmsCore vendor constants, replaced only {replacements}"
+                )
         if b"app.revanced" in derived_class:
             raise ValueError("Old GmsCore vendor remains in the target patch class")
 
         derived_youtube_classes: dict[str, bytes] = {}
-        for class_name in (YOUTUBE_GMS_CLASS, YOUTUBE_GMS_CONSTANTS_CLASS):
+        for class_name in (youtube_class, YOUTUBE_GMS_CONSTANTS_CLASS):
             derived_youtube_class, youtube_replacements = transform_class_utf8(
                 source_zip.read(class_name),
                 b"app.morphe.android.youtube",
@@ -188,30 +217,43 @@ def derive_bundle(
             derived_youtube_classes[class_name] = derived_youtube_class
 
         transformed_classes = {
-            GMS_CLASS: derived_class,
+            shared_class: derived_class,
             **derived_youtube_classes,
         }
         # Official 1.47 adds Android package visibility queries separately from
         # GmsCore support. The derived app must query its own MicroG package.
         # Keep this optional for older bundles and scoped to the reviewed class.
         if GMS_QUERIES_CLASS in names:
-            queries, count = transform_class_utf8(
-                source_zip.read(GMS_QUERIES_CLASS),
-                b"app.revanced.android.gms",
-                f"{vendor}.android.gms".encode("ascii"),
-            )
-            if count != 1:
-                raise ValueError(f"Expected one GmsCore package query, found {count}")
+            queries = source_zip.read(GMS_QUERIES_CLASS)
+            # 2.8 queries both the new package and the pre-8 migration package.
+            packages = [b"app.revanced.android.gms"]
+            if current:
+                packages.append(b"app.morphe.android.gms")
+            for package in packages:
+                queries, count = transform_class_utf8(
+                    queries, package, f"{vendor}.android.gms".encode("ascii"), exact=True,
+                )
+                if count != 1:
+                    raise ValueError(f"Expected one GmsCore package query for {package!r}, found {count}")
             transformed_classes[GMS_QUERIES_CLASS] = queries
+        if current and CLONE_CLASS in names:
+            description, _ = transform_class_utf8(
+                source_zip.read(CLONE_CLASS), b'"MicroG support" adds "app.morphe."',
+                f'"GmsCore support" adds "{vendor}."'.encode("ascii"),
+            )
+            transformed_classes[CLONE_CLASS] = description
 
         class_entries = {
             name: transformed_classes.get(name, source_zip.read(name))
             for name in names if name.endswith(".class")
         }
         unresolved = sorted(name for name, data in class_entries.items()
-                            if b"app.revanced" in data or b"app.morphe.android.youtube" in data)
+                            if any(identity in data for identity in OLD_IDENTITIES))
         if unresolved:
             raise ValueError("Unreviewed package identities remain in classes: " + ", ".join(unresolved))
+        extension = source_zip.read(GMS_EXTENSION)
+        pin = profile["microgSignerSha256"]
+        derived_extension = derive_runtime(extension, pin, vendor) if current else derive_runtime(extension, pin)
         derived_dex: bytes | None = None
         if "classes.dex" in names:
             if d8_path is None:
@@ -224,10 +266,11 @@ def derive_bundle(
                 raise ValueError("Derived vendor group is absent from rebuilt classes.dex")
             if youtube_package.encode("ascii") not in derived_dex:
                 raise ValueError("Derived YouTube package is absent from rebuilt classes.dex")
-            if b"app.revanced" in derived_dex:
-                raise ValueError("Old GmsCore vendor remains in rebuilt classes.dex")
-            if b"app.morphe.android.youtube" in derived_dex:
-                raise ValueError("Old Morphe YouTube fallback remains in rebuilt classes.dex")
+            if any(identity in derived_dex for identity in OLD_IDENTITIES):
+                raise ValueError("Old package identity remains in rebuilt classes.dex")
+            if current and (f"{vendor}.android.gms".encode("ascii") not in derived_dex
+                            or b"GmsCore support" not in derived_dex):
+                raise ValueError("Rebuilt classes.dex is missing the MicroG package or selection key")
 
         manifest = source_zip.read(MANIFEST).decode("utf-8")
         manifest = replace_manifest_once(
@@ -265,14 +308,15 @@ def derive_bundle(
                 output_zip.writestr(info, data)
 
     with zipfile.ZipFile(output, "r") as result:
-        result.testzip()
-        if vendor.encode("ascii") not in result.read(GMS_CLASS):
+        if result.testzip() is not None:
+            raise ValueError("Derived patch bundle failed CRC validation")
+        if vendor.encode("ascii") not in result.read(shared_class):
             raise ValueError("Derived vendor group is absent from output class")
-        for class_name in (YOUTUBE_GMS_CLASS, YOUTUBE_GMS_CONSTANTS_CLASS):
-            youtube_class = result.read(class_name)
-            if youtube_package.encode("ascii") not in youtube_class:
+        for class_name in (youtube_class, YOUTUBE_GMS_CONSTANTS_CLASS):
+            data = result.read(class_name)
+            if youtube_package.encode("ascii") not in data:
                 raise ValueError(f"Derived YouTube package is absent from {class_name}")
-            if b"app.morphe.android.youtube" in youtube_class:
+            if b"app.morphe.android.youtube" in data:
                 raise ValueError(
                     f"Old Morphe YouTube fallback remains in {class_name}"
                 )
@@ -280,7 +324,7 @@ def derive_bundle(
             dex = result.read("classes.dex")
             if vendor.encode("ascii") not in dex or youtube_package.encode("ascii") not in dex:
                 raise ValueError("Rebuilt runtime DEX does not contain safe package identities")
-            if b"app.revanced" in dex or b"app.morphe.android.youtube" in dex:
+            if any(identity in dex for identity in OLD_IDENTITIES):
                 raise ValueError("Rebuilt runtime DEX retains an old package identity")
         if f"Version: {derived_version}" not in result.read(MANIFEST).decode("utf-8"):
             raise ValueError("Derived version is absent from output manifest")

@@ -52,10 +52,13 @@ def java_command() -> list[str]:
     return [executable, "-cp", os.pathsep.join(jars), str(ROOT / "tools/CoexistenceMicroG.java")]
 
 
-def derive_runtime(source: bytes, certificate: str) -> bytes:
+def derive_runtime(source: bytes, certificate: str, vendor: str | None = None) -> bytes:
     with tempfile.TemporaryDirectory(prefix="microg-trust-") as directory:
         root = Path(directory)
         input_path, output_path = root / "upstream.mpe", root / "derived.mpe"
         input_path.write_bytes(source)
-        subprocess.run([*java_command(), str(input_path), str(output_path), certificate], check=True)
+        command = [*java_command(), str(input_path), str(output_path), certificate]
+        if vendor is not None:
+            command.append(vendor)
+        subprocess.run(command, check=True)
         return output_path.read_bytes()

@@ -2,7 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from prepare_uis7870_sources import load_profile, prepare_sources, replace_patch_name
+from prepare_uis7870_sources import (
+    MICROG_SERVICE, STREAM_EXTENSION, load_profile, prepare_sources, replace_patch_name,
+)
 
 
 class PrepareUis7870SourcesTest(unittest.TestCase):
@@ -76,6 +78,68 @@ class PrepareUis7870SourcesTest(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp.cleanup()
+
+    def prepare_current_fixture(self):
+        legacy = next(self.patches.rglob("GmsCoreSupportPatch.kt"))
+        current = legacy.with_name("MicroGSupportPatch.kt")
+        legacy.unlink()
+        current.write_text(
+            'internal const val GMS_CORE_VENDOR_GROUP_ID = "app.morphe"\n'
+            'private const val MORPHE_PACKAGE_NAME_PREFIX = "$GMS_CORE_VENDOR_GROUP_ID."\n'
+            '    name = "MicroG support",\n', encoding="utf-8",
+        )
+        stream = self.patches / STREAM_EXTENSION
+        stream.parent.mkdir(parents=True)
+        stream.write_text('private static final String MORPHE_PACKAGE_NAME_PREFIX = "app.morphe.";\n')
+        (self.patches / "gradle.properties").write_text("version = 2.8.0\n")
+        (self.microg / "build.gradle").write_text(
+            '    ext.basePackageName = "app.morphe"\n'
+            'def ourGmsVersionCode = 255070352\n'
+            'def ourGmsVersionName = "8.0.0"\n'
+            '    ext.appVersionCode = ourGmsVersionCode\n',
+        )
+        service = self.microg / MICROG_SERVICE
+        service.parent.mkdir(parents=True)
+        service.write_text(
+            'private const val MORPHE_PACKAGE_NAME_PREFIX = "app.morphe."\n'
+            'private const val API_STATEMENT_KEY = "app.morphe.microg.api.statement"\n',
+        )
+        return current
+
+    def test_prepares_morphe_2_8_with_microg_8(self):
+        current = self.prepare_current_fixture()
+        versions = prepare_sources(
+            self.patches, self.microg, load_profile(self.profile_path), "2.8.0", "8.0.0", 261225411,
+            vendor_override="com.sylong.autopatch.test",
+        )
+        self.assertEqual(("2.8.0.7870.1", "8.0.0-7870.1"), versions)
+        self.assertIn('GMS_CORE_VENDOR_GROUP_ID = "com.sylong.autopatch.test"', current.read_text())
+        self.assertIn('name = "GmsCore support"', current.read_text())
+        self.assertIn('"$GMS_CORE_VENDOR_GROUP_ID."', current.read_text())
+        self.assertIn('"com.sylong.autopatch.test."', (self.patches / STREAM_EXTENSION).read_text())
+        service = (self.microg / MICROG_SERVICE).read_text()
+        self.assertIn('"com.sylong.autopatch.test."', service)
+        self.assertIn('"app.morphe.microg.api.statement"', service)
+        gradle = (self.microg / "build.gradle").read_text()
+        self.assertIn('ext.basePackageName = "com.sylong.autopatch.test"', gradle)
+        self.assertIn('def ourGmsVersionName = "8.0.0-7870.1"', gradle)
+        self.assertIn("def ourGmsVersionCode = 261225411", gradle)
+        self.assertIn("ext.appVersionCode = ourGmsVersionCode", gradle)
+
+    def test_rejects_ambiguous_sources_and_unexpected_vendor(self):
+        current = self.prepare_current_fixture()
+        legacy = current.with_name("GmsCoreSupportPatch.kt")
+        legacy.touch()
+        args = (self.patches, self.microg, load_profile(self.profile_path), "2.8.0", "8.0.0", 261225411)
+        with self.assertRaisesRegex(ValueError, "exactly one supported"):
+            prepare_sources(*args)
+        legacy.unlink()
+        original = current.read_text()
+        for invalid in (original.replace("app.morphe", "app.unknown"),
+                        original + 'internal const val GMS_CORE_VENDOR_GROUP_ID = "app.revanced"\n'):
+            current.write_text(invalid)
+            with self.assertRaisesRegex(ValueError, "GMS_CORE_VENDOR_GROUP_ID"):
+                prepare_sources(*args)
 
     def test_prepares_matching_vendor_group_and_versions(self) -> None:
         profile = load_profile(self.profile_path)

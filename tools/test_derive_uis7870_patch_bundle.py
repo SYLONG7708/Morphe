@@ -6,12 +6,15 @@ from unittest.mock import patch
 from pathlib import Path
 
 from derive_uis7870_patch_bundle import (
+    CLONE_CLASS,
     GMS_CLASS,
     GMS_QUERIES_CLASS,
     GMS_EXTENSION,
     MANIFEST,
+    MICROG_CLASS,
     YOUTUBE_GMS_CLASS,
     YOUTUBE_GMS_CONSTANTS_CLASS,
+    YOUTUBE_MICROG_CLASS,
     derive_bundle,
     replace_manifest_once,
 )
@@ -63,6 +66,78 @@ class ManifestReplacementTest(unittest.TestCase):
 
 
 class DeriveUis7870PatchBundleTest(unittest.TestCase):
+    profile = {"vendorGroup": "com.sylong.autopatch", "profileRevision": "2", "microgSignerSha256": "test-pin"}
+
+    def microg_entries(self):
+        return {
+            MICROG_CLASS: minimal_class(
+                b"MicroG support", b"app.morphe", b"app.morphe.", b"app.morphe.\x01",
+                b'Package name "\x01" does not start with "app.morphe."',
+                b"app.morphe.android.gms", b"app.morphe.android.gms.SPOOFED_PACKAGE_NAME",
+                b"app.morphe.android.gms.SPOOFED_PACKAGE_SIGNATURE",
+                b"app.morphe.android.c2dm", b"app.morphe.android.apps.photos.api.mars",
+                b"app.morphe.extension.shared.patches.OldMicroGActivity", b"app.morphe:patches",
+            ),
+            GMS_QUERIES_CLASS: minimal_class(
+                b"app.morphe.android.gms", b"app.revanced.android.gms", b"org.microg.gms",
+            ),
+            CLONE_CLASS: minimal_class(b'"MicroG support" adds "app.morphe." to the start'),
+            YOUTUBE_MICROG_CLASS: minimal_class(b"app.morphe.android.youtube"),
+            YOUTUBE_GMS_CONSTANTS_CLASS: minimal_class(b"app.morphe.android.youtube"),
+            GMS_EXTENSION: b"official-extension",
+            MANIFEST: (b"Name: Morphe Patches\nDescription: Patches for Morphe\nVersion: 2.8.0\n"
+                       b"Source: git@github.com:MorpheApp/morphe-patches.git\nPatcher-Version: 2.9.0\n"),
+            "classes.dex": b"official-dex",
+        }
+
+    def derive_current(self, entries):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source, output = root / "official.mpp", root / "derived.mpp"
+        with zipfile.ZipFile(source, "w") as bundle:
+            for name, data in entries.items():
+                bundle.writestr(name, data)
+        derive_bundle(source, output, "2.8.0", self.profile, vendor_override="com.sylong.autopatch.test",
+                      d8_path=root / "d8")
+        return output
+
+    @patch("derive_uis7870_patch_bundle.derive_runtime", return_value=b"derived-extension")
+    def test_2_8_preserves_manager_selection_and_extension_namespaces(self, runtime):
+        vendor = b"com.sylong.autopatch.test"
+        with patch("derive_uis7870_patch_bundle.rebuild_dex",
+                   side_effect=lambda classes, _: b"".join(classes.values())) as rebuild:
+            output = self.derive_current(self.microg_entries())
+        runtime.assert_called_once_with(b"official-extension", "test-pin", vendor.decode())
+        rebuild.assert_called_once()
+        self.assertEqual("2.9.0", required_patcher_version(output))
+        with zipfile.ZipFile(output) as bundle:
+            shared = bundle.read(MICROG_CLASS)
+            self.assertIn(b"app.morphe.extension.shared.patches.OldMicroGActivity", shared)
+            self.assertIn(b"app.morphe:patches", shared)
+            self.assertIn(vendor + b".\x01", shared)
+            self.assertIn(vendor + b".android.gms.SPOOFED_PACKAGE_SIGNATURE", shared)
+            self.assertIn(b"GmsCore support", shared)
+            self.assertIn(b'"GmsCore support" adds "' + vendor + b'."', bundle.read(CLONE_CLASS))
+            self.assertIn(b"org.microg.gms", bundle.read(GMS_QUERIES_CLASS))
+            self.assertIn(vendor + b".android.gms", bundle.read(GMS_QUERIES_CLASS))
+            for name in (YOUTUBE_MICROG_CLASS, YOUTUBE_GMS_CONSTANTS_CLASS):
+                self.assertIn(vendor + b".android.youtube", bundle.read(name))
+            dex = bundle.read("classes.dex")
+            for old in (b"app.revanced", b"app.morphe.android.", b'"app.morphe."', b"MicroG support"):
+                self.assertNotIn(old, dex)
+            self.assertEqual(b"derived-extension", bundle.read(GMS_EXTENSION))
+
+    @patch("derive_uis7870_patch_bundle.derive_runtime")
+    def test_2_8_rejects_mixed_or_incomplete_layout_and_unreviewed_packages(self, runtime):
+        for name, data, expected in (
+            (GMS_CLASS, minimal_class(b"app.revanced"), "Mixed"),
+            (MICROG_CLASS, minimal_class(b"app.morphe"), "MicroG constant"),
+            (GMS_QUERIES_CLASS, minimal_class(b"app.revanced.android.gms"), "package query"),
+            ("unknown.class", minimal_class(b"app.morphe.android.gms"), "Unreviewed"),
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, expected):
+                self.derive_current({**self.microg_entries(), name: data})
+        runtime.assert_not_called()
+
     def fixture_bundle(self, root, extra, *, version="1.47.0", patcher_version="1.14.0"):
         source = root / "official.mpp"
         with zipfile.ZipFile(source, "w") as bundle:
