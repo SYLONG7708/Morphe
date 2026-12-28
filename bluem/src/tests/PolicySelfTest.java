@@ -18,6 +18,11 @@ public final class PolicySelfTest {
                 new String(valid, java.nio.charset.StandardCharsets.UTF_8)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
         UpdatePolicy.SignedRelease paired = UpdatePolicy.verifyBundle(envelope, cert, 0, false);
         check(paired.release.sequence == r.sequence && Arrays.equals(paired.manifest, valid), "single-response signed release preserves exact bytes");
+        check(UpdatePolicy.releaseQuery(true, false, 120000L).equals("?check=2") &&
+              UpdatePolicy.releaseQuery(true, false, 179999L).equals("?check=2") &&
+              UpdatePolicy.releaseQuery(true, false, 180000L).equals("?check=3"), "manual release refresh shares the current minute");
+        check(UpdatePolicy.releaseQuery(false, false, 180000L).isEmpty() &&
+              UpdatePolicy.releaseQuery(true, true, 180000L).isEmpty(), "background and QA endpoints remain unchanged");
         byte[] altered = envelope.clone();
         altered[altered.length - 1] ^= 1;
         for (byte[] rejected : new byte[][]{new byte[0], new byte[]{10, 1}, new byte[8194],

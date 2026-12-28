@@ -288,6 +288,8 @@ public final class SetupActivity extends Activity {
         super.onResume();
         active = true;
         if (firstRun) main.post(watchInstall);
+        // The lifecycle callback may render the center inside super.onResume().
+        else if (runtimeAllowed) showRuntime(false);
     }
     @Override public void onPause() {
         active = false; main.removeCallbacks(refreshRuntime); main.removeCallbacks(watchInstall); super.onPause();

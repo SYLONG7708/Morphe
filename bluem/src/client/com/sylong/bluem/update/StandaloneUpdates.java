@@ -27,7 +27,8 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     private boolean resumed;
     private boolean checkOnOpen = true;
     private volatile boolean busy, downloading;
-    private boolean manualCheck, installRequested, waitingForSourceReturn;
+    private volatile boolean manualCheck;
+    private boolean installRequested, waitingForSourceReturn;
     private ApkTransfer activeTransfer;
     private long lastCheck, dismissedUntil, lastSuccessfulCheck = -1;
     private boolean playbackDeferred, automaticTransfer, pausedForMedia, userPaused;
@@ -201,7 +202,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         // Vendor validation probes can fail while GitHub is reachable. HTTPS and the signed
         // channel remain authoritative, including on a newly connected network.
         UpdatePolicy.SignedRelease signed = UpdatePolicy.fetchSigned(BuildConfig.QA ? BuildConfig.CHANNEL_URL : channel.url(BuildConfig.CHANNEL_URL),
-                certificate(), prefs.getLong("sequence", 0), BuildConfig.QA);
+                certificate(), prefs.getLong("sequence", 0), BuildConfig.QA, manualCheck);
         byte[] bytes = signed.manifest, signature = signed.signature;
         UpdatePolicy.Release release = signed.release;
         holdUpgrade = !BuildConfig.QA && channel.held(new JSONObject(new String(bytes,"UTF-8")));

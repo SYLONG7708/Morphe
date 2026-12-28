@@ -246,13 +246,19 @@ public final class UpdatePolicy {
         return new SignedRelease(Arrays.copyOfRange(bundle, end + 1, bundle.length),
                 Arrays.copyOfRange(bundle, 0, end), cert, minimum, qa);
     }
-    public static SignedRelease fetchSigned(String url, byte[] cert, long minimum, boolean qa) throws Exception {
+    // Manually checking immediately after publication should not reuse an old edge response.
+    // One public, non-identifying minute bucket keeps repeated checks cacheable across cars.
+    public static String releaseQuery(boolean manual, boolean qa, long now) {
+        return manual && !qa ? "?check=" + (now / 60000L) : "";
+    }
+    public static SignedRelease fetchSigned(String url, byte[] cert, long minimum, boolean qa, boolean manual) throws Exception {
+        String query = releaseQuery(manual, qa, System.currentTimeMillis());
         byte[] bundle;
         try {
-            bundle = fetch(url + ".bundle", MAX_BUNDLE, qa);
+            bundle = fetch(url + ".bundle" + query, MAX_BUNDLE, qa);
         } catch (IOException missing) {
             // An older mirror can lack the new file. Retain full verification on the legacy pair.
-            return new SignedRelease(fetch(url, MAX_MANIFEST, qa), fetch(url + ".sig", 8192, qa), cert, minimum, qa);
+            return new SignedRelease(fetch(url + query, MAX_MANIFEST, qa), fetch(url + ".sig" + query, 8192, qa), cert, minimum, qa);
         }
         return verifyBundle(bundle, cert, minimum, qa);
     }
