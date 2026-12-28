@@ -22,7 +22,7 @@ import java.util.zip.*;
 /** Applies the Blue M defaults, startup hooks, and signed in-app updater. */
 public final class PatchApk {
     static final String MAIN = "Lcom/google/android/apps/youtube/app/watchwhile/MainActivity;";
-    static final String GMS = "Lapp/morphe/extension/shared/patches/GmsCoreSupportPatch;";
+    static final String GMS = "Lapp/morphe/extension/shared/patches/MicroGSupportPatch;";
     static boolean isTlsGuard(ClassDef cls) {
         if (!"Ljavax/net/ssl/SSLSocketFactory;".equals(cls.getSuperclass()) &&
             !"Ljavax/net/ssl/SSLServerSocketFactory;".equals(cls.getSuperclass())) return false;

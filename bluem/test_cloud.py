@@ -107,6 +107,7 @@ class ReleaseResolutionTest(unittest.TestCase):
             f'{raw}/7.6.2/build.gradle': b'    ext.basePackageName = "app.revanced"',
         })
         self.assertEqual(cloud.resolve_microg(published)[0], previous)
+        self.assertEqual(cloud.resolve_microg(published, 'app.morphe')[0], latest)
         with self.assertRaisesRegex(ValueError, 'digest changed'):
             cloud.resolve_microg(dict(published, sha256='b' * 64))
         self.files[f'{raw}/8.0.0/build.gradle'] = b'ext.basePackageName = "unknown"'

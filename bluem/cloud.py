@@ -133,21 +133,20 @@ def patch_metadata(release, bundle):
     return json.loads(fetch(f'{origin}/patches-list.json'))
 
 
-def supports_channel(repo, tag, path, declaration):
+def supports_channel(repo, tag, path, declaration, target='app.revanced'):
     # Both projects changed the MicroG package. Inspect tagged declarations as
     # data only. Assembly and signing still verify the actual APK independently.
     source = fetch(f'https://raw.githubusercontent.com/{repo}/{tag}/{path}').decode()
     vendors = re.findall(rf'^\s*{re.escape(declaration)}\s*=\s*"([^"]+)"\s*$', source, re.MULTILINE)
-    if vendors == ['app.revanced']:
-        return True
-    if vendors != ['app.morphe']:
+    if target not in ('app.revanced','app.morphe') or vendors not in (['app.revanced'], ['app.morphe']):
         raise ValueError(f'Unknown MicroG package declaration in {repo} {tag}')
-    print(f'::warning::{repo} {tag} targets app.morphe.android.gms. '
-          'Blue M requires app.revanced.android.gms. Checking compatible stable releases.')
+    if vendors == [target]:
+        return True
+    print(f'::warning::{repo} {tag} targets {vendors[0]}.android.gms. Expected {target}.android.gms. Checking compatible stable releases.')
     return False
 
 
-def resolve_patches(published_version):
+def resolve_patches(published_version, target='app.revanced'):
     # The support patch and its Kotlin source were renamed together.
     names = {'GmsCore support': 'GmsCoreSupportPatch', 'MicroG support': 'MicroGSupportPatch'}
     for release in stable_candidates(PATCH_REPO, published_version):
@@ -162,16 +161,16 @@ def resolve_patches(published_version):
             raise ValueError('Expected one default YouTube MicroG support patch')
         path = f'patches/src/main/kotlin/app/morphe/patches/shared/misc/gms/{matches[0]}.kt'
         if supports_channel(PATCH_REPO, release['tag_name'], path,
-                            'internal const val GMS_CORE_VENDOR_GROUP_ID'):
+                            'internal const val GMS_CORE_VENDOR_GROUP_ID', target):
             return release, bundle, metadata, selection
     raise ValueError('No compatible stable patches at or above the published version')
 
 
-def resolve_microg(published):
+def resolve_microg(published, target='app.revanced'):
     for release in stable_candidates(MICROG_REPO, published['version_name']):
         apk = asset(release, r'microg-[0-9.]+\.apk')
         tag = release['tag_name']
-        if supports_channel(MICROG_REPO, tag, 'build.gradle', 'ext.basePackageName'):
+        if supports_channel(MICROG_REPO, tag, 'build.gradle', 'ext.basePackageName', target):
             if (tag.removeprefix('v') == published['version_name']
                     and apk['digest'] != 'sha256:' + published['sha256']):
                 raise ValueError('Published MicroG digest changed')
@@ -229,12 +228,14 @@ def current_channel():
 
 def probe(force=False):
     current = current_channel()
-    microg, = [p for p in current['packages'] if p['package'] == 'app.revanced.android.gms']
+    microg, = [p for p in current['packages'] if p['package'] in ('app.revanced.android.gms','app.morphe.android.gms')]
     releases = {'desktop': stable_release('MorpheApp/morphe-desktop')}
     assets = {'desktop': asset(releases['desktop'], r'morphe-desktop-.+-all\.jar')}
     releases['patches'], assets['patches'], metadata, selection = resolve_patches(
-        current['upstream']['patches_version'])
-    releases['microg'], assets['microg'] = resolve_microg(microg)
+        current['upstream']['patches_version'], 'app.morphe')
+    releases['microg'], assets['microg'] = resolve_microg(microg, 'app.morphe')
+    if version(selection['patches_version']) < version('2.8.0') or version(releases['microg']['tag_name'].removeprefix('v')) < version('8.0.0'):
+        raise ValueError('New service and updated support patch required together')
     digest = fingerprint(selection, assets)
     changed = force or current.get('client', {}).get('fingerprint') != digest
     plan = {'changed': changed, 'fingerprint': digest, 'selection': selection, 'assets': assets,
@@ -364,7 +365,7 @@ def assemble():
     with (ROOT/'build/assembly.log').open('wb') as log:
         validate_source(identity(source, log), plan['selection']['youtube_version'])
         microg = identity(paths['microg'], log)
-        if microg['package'] != 'app.revanced.android.gms' or microg['signer_sha256'] != [MICROG_CERT] or microg['version_name'] != plan['microg_version']:
+        if microg['package'] != 'app.morphe.android.gms' or microg['signer_sha256'] != [MICROG_CERT] or microg['version_name'] != plan['microg_version']:
             raise ValueError('Official MicroG identity changed')
         patched = ROOT/'inputs/youtube-recommended-patched.apk'
         try:

@@ -121,10 +121,12 @@ def prepare(local=False):
             raise ValueError('MicroG differs from official release')
         packages = []
         for apk, package, certificate in [(youtube, 'app.morphe.android.youtube', build.CERT),
-                                         (microg, 'app.revanced.android.gms', MICROG_CERT)]:
+                                         (microg, 'app.morphe.android.gms', MICROG_CERT)]:
             info = identity(apk, log)
             if info['package'] != package or info['signer_sha256'] != [certificate] or set(info['abis']) != ABIS:
                 raise ValueError('Signed APK identity/ABI validation failed')
+            if apk == microg and info['version_name'] != plan['microg_version']:
+                raise ValueError('Official service version does not match the tested plan')
             if apk == youtube and (info['version_code'] != plan['code'] or info['version_name'] != plan['selection']['youtube_version']):
                 raise ValueError('Signed APK version differs from plan')
             packages.append({key: info[key] for key in ['package','version_code','version_name','size','sha256','abis']}
