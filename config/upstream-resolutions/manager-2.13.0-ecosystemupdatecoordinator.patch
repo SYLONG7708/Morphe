@@ -1,0 +1,18 @@
+--- a/app/src/main/java/app/morphe/manager/domain/update/EcosystemUpdateCoordinator.kt
++++ b/app/src/main/java/app/morphe/manager/domain/update/EcosystemUpdateCoordinator.kt
+@@ -10,4 +10,5 @@
+ import app.morphe.manager.data.platform.Filesystem
+ import app.morphe.manager.data.platform.NetworkInfo
++import app.morphe.manager.domain.apk.PM
+ import app.morphe.manager.domain.installer.InstallResult
+ import app.morphe.manager.domain.installer.RootInstaller
+@@ -18,8 +19,7 @@
+ import app.morphe.manager.domain.repository.OriginalApkRepository
+ import app.morphe.manager.domain.repository.PatchBundleRepository
++import app.morphe.manager.domain.selection.bundleVersions
+ import app.morphe.manager.network.service.HttpService
+ import app.morphe.manager.network.utils.getOrThrow
+-import app.morphe.manager.util.PM
+-import app.morphe.manager.util.bundleVersions
+ import app.morphe.patcher.patch.compareVersions
+ import app.morphe.manager.util.sha256OrNull

@@ -1,0 +1,8 @@
+--- a/app/src/main/java/app/morphe/manager/worker/UpdateCheckWorker.kt
++++ b/app/src/main/java/app/morphe/manager/worker/UpdateCheckWorker.kt
+@@ -10,4 +10,5 @@
+ import androidx.work.*
+ import app.morphe.manager.domain.manager.PreferencesManager
++import app.morphe.manager.domain.manager.ScheduleInterval
+ import app.morphe.manager.domain.update.EcosystemUpdateCoordinator
+ import app.morphe.manager.domain.update.UpdateStatus

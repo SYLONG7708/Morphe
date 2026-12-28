@@ -3279,6 +3279,247 @@
       "requires": [
         "manager-2.12.0-libs-versions"
       ]
+    },
+    {
+      "id": "manager-2.13.0-appversioncatalog",
+      "path": "app/src/main/java/app/morphe/manager/domain/bundles/AppVersionCatalog.kt",
+      "inputs": {
+        "base": "41c54c0bb3c0b82f8ea3ab1b589bad6cd7400cd5583e892d68afa5b4b21e70b3",
+        "local": "616dfc27abed97a580a70af55a089753a5dc178497651f842dc738524fd1a02a",
+        "upstream": "80fb63b8a2e73ee21292fc2c5aa4db2706a483d62a042200169bc938aa02e3c7"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-appversioncatalog.patch",
+      "patch_sha256": "9505d8a913c5fa6789c7c99ad4364fa9f61f3f1e199760d8c32f865ac7284708",
+      "result_sha256": "3f56386a51b31bc097fc8bbbdb212e7b22cfd946dfb0a7e445cac1e62cc06d7c",
+      "patch_base": "local",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-patcherworker",
+      "path": "app/src/main/java/app/morphe/manager/domain/worker/PatcherWorker.kt",
+      "inputs": {
+        "base": "20b8807d9f735e9ec127c062ada3f39e2a023933b57e99ec96ae2dd68143383f",
+        "local": "307bdd9e4694720726290824a57e9b468472728a43bd99b0160c545efff4b11b",
+        "upstream": "2ef67d8de4ad8d283b950fe9361da94129da4c2f14b666c483e2a27de972fe51"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-patcherworker.patch",
+      "patch_sha256": "0c824486553195463e9398b756c57500f48e91180ecbb9f2c36cceb0b99e0aba",
+      "result_sha256": "cf596e11fe413be7a90a6f026e9ca0f78afbc153bc9f6bfea225249df88e09bb",
+      "patch_base": "upstream",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-patcherscreen",
+      "path": "app/src/main/java/app/morphe/manager/ui/screen/PatcherScreen.kt",
+      "inputs": {
+        "base": "749fccf1c96761b210afdfe8b90d66f69af61a60e5cc1b225d97cc19f4e981c7",
+        "local": "82b63d9f07240e7a670d427ce3e02b0db88b865dd08ec74eb0ff33b6fc9d8857",
+        "upstream": "8762da69b54d2a97dbcd8aeb3affb961c2341809ac784b4de3e26d178ae781d7"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-patcherscreen.patch",
+      "patch_sha256": "444aa87fe719530401074d2aed2918f73e67f2a6b458b23b68ecd00d0e1f5b16",
+      "result_sha256": "5eab295913c40d691d95f8161c13cd9d64b525f744d9e505cda4bd2befa90b8d",
+      "patch_base": "local",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-patcheslistshared",
+      "path": "app/src/main/java/app/morphe/manager/ui/screen/home/PatchesListShared.kt",
+      "inputs": {
+        "base": "5754b363872770f32b67eae64943a7cab1da6cd1916c0d254990feaee9a332e1",
+        "local": "7c727e218452e9d42ca91ec397c73ee0de84859b4b2a956d193f811344716090",
+        "upstream": "d50d172cff7da4a80d41b442ccfc32f0b757a1ba23fe248f288d338812b22c21"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-patcheslistshared.patch",
+      "patch_sha256": "5ce442d09d054f3c518ef349769cf358cebbbff2ddc167edb63aaef8a70d335c",
+      "result_sha256": "9b1b46e99dfc54ba3f8a9e6974a598a72bd99025c76a2eb28cd6c47a6ed73fcf",
+      "patch_base": "upstream",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-homeviewmodel",
+      "path": "app/src/main/java/app/morphe/manager/ui/viewmodel/HomeViewModel.kt",
+      "inputs": {
+        "base": "5bc022e983e32a18648fb4f480c3b00b1d8ca0a6df293eb817ccea41db540801",
+        "local": "de31c49eba5f7a6b5445a55cdc90a053dcb51d19aa6548cfe3ee6692bb34ed7c",
+        "upstream": "c0cbf755adab8f79748e65fbdef0e9e43641c90dac52e0bbfe852db1f078f7ba"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-homeviewmodel.patch",
+      "patch_sha256": "8480cb584ff533d6c90bbc22eb3588ccfba0d6da236cb703719457562c8bb28a",
+      "result_sha256": "3228ba5ae1d01bd1e314a5ea6866c1ea844c393af68511b438806b79172fad70",
+      "patch_base": "upstream",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-patchflow",
+      "path": "app/src/main/java/app/morphe/manager/ui/viewmodel/PatchFlow.kt",
+      "inputs": {
+        "base": "a48e6c9a629181d507b1f9ffbd22686432393e76ef506eb324091e70af5709c1",
+        "local": "1af02fff2dbb4bdd0dee54e2755dcd6f8cbf6b33277a1b184902d65417d95289",
+        "upstream": "179e45363a4e484bcd0f602084457137c167e80c1dff88b31a2c952d9f116a16"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-patchflow.patch",
+      "patch_sha256": "d374f0772022a4cb3238c0ff9ce2521b5429a534adf7d641b7ee048b4056c3ff",
+      "result_sha256": "8dee4d9e9da4f1448d5961ea6baefa6c7d45bcb89ffd766f8a5f97759fe138d3",
+      "patch_base": "local",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-patcherviewmodel",
+      "path": "app/src/main/java/app/morphe/manager/ui/viewmodel/PatcherViewModel.kt",
+      "inputs": {
+        "base": "dcfddef7a2909877187baa0eb8509fa6794b46a8e59b81f4cf4378ea99b3fd60",
+        "local": "f878bbcf47fc59ad26e19228c10a958344d4c6fc7967c7047fd8b3850b62dd5b",
+        "upstream": "a722412e283c7ad94e165babb4c2bbd5ca2db3ee3d15add26fd03293062a809f"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-patcherviewmodel.patch",
+      "patch_sha256": "ccab440fda6e3290c269675519caa78f954c20a23e46a0c59d006d42d1faa93e",
+      "result_sha256": "36ad8167ded0dc603ea4ba83a8967ed7c87336e180ad80f9e99954c2a43983ab",
+      "patch_base": "upstream",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-updatecheckworker",
+      "path": "app/src/main/java/app/morphe/manager/worker/UpdateCheckWorker.kt",
+      "inputs": {
+        "base": "47e5fa1b87053d1cdb9dc141505583d579922787dda0c0a96c2a94a24e238902",
+        "local": "7492c8033ef8c15d33f22df1b501d415d58ca8f8f591e16e86cd8b7df85cf39e",
+        "upstream": "ed91bced79ff113f6f717012bc8a10159b49c2c4192b0503eccb28580f4b9000"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-updatecheckworker.patch",
+      "patch_sha256": "8578d42245687b4a703d605a988347e3a4ed79fba2dd4b314647904551d62ac2",
+      "result_sha256": "220fc7b3daa337194ca4c160d6d67834f5d4de7f35dbabac5b257333eda65c2f",
+      "patch_base": "local",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-libs-versions",
+      "path": "gradle/libs.versions.toml",
+      "inputs": {
+        "base": "0e292b054afebc377b134cc4e0dcaaacb2775c6664c7bf19be75b16f0fcb79f7",
+        "local": "3e2c8458434d609a44bb8bfbe2868e682f5c9d614485a2e7572c12b3c7ecd4c4",
+        "upstream": "6b49eb6ad30965dde215e808bf429ffe3dd2fb71763d22c21d3279809f9bd9e3"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-libs-versions.patch",
+      "patch_sha256": "1b9b2ae74a187d221b4cb9332d7abc84deb77e982a9bcdd7141958e11870ca3f",
+      "result_sha256": "a9f46dd9f6573c869a72c6338c79f60b2d0b42bcc57e8f8276ab8473ce27ad14",
+      "patch_base": "upstream",
+      "requires": [
+        "manager-2.13.0-appversioncatalog",
+        "manager-2.13.0-patcherworker",
+        "manager-2.13.0-patcherscreen",
+        "manager-2.13.0-patcheslistshared",
+        "manager-2.13.0-homeviewmodel",
+        "manager-2.13.0-patchflow",
+        "manager-2.13.0-patcherviewmodel",
+        "manager-2.13.0-updatecheckworker",
+        "manager-2.13.0-bundledecosystemprovisioner",
+        "manager-2.13.0-ecosystemupdatecoordinator",
+        "manager-2.13.0-verifiedyoutubesourcedownloader",
+        "manager-2.13.0-homescreen",
+        "manager-2.13.0-patchbundlerepositorytest"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-bundledecosystemprovisioner",
+      "path": "app/src/main/java/app/morphe/manager/domain/update/BundledEcosystemProvisioner.kt",
+      "inputs": {
+        "base": null,
+        "local": "83ee91b6c4a273d5fdbdf9c9c191fcf270d71fdac14c431b9eba0a85254a1ed6",
+        "upstream": null,
+        "merged": "83ee91b6c4a273d5fdbdf9c9c191fcf270d71fdac14c431b9eba0a85254a1ed6"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-bundledecosystemprovisioner.patch",
+      "patch_sha256": "fd439a4f493e7569f10a7848e7cd00b2e1489dc5faa9e17445a637a5bbe905b4",
+      "result_sha256": "b64fe78cf0a3e54ffe1aa6568bd02d6d2828cd9e9cef6707e0c86ab4b7bb97e8",
+      "patch_base": "merged",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-ecosystemupdatecoordinator",
+      "path": "app/src/main/java/app/morphe/manager/domain/update/EcosystemUpdateCoordinator.kt",
+      "inputs": {
+        "base": null,
+        "local": "6f8bec3a94e02449ea56b9100749bfc4ad295b1b6831bad48329637e5b07ebcc",
+        "upstream": null,
+        "merged": "6f8bec3a94e02449ea56b9100749bfc4ad295b1b6831bad48329637e5b07ebcc"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-ecosystemupdatecoordinator.patch",
+      "patch_sha256": "f2c36bf4ba87717df9fb9305e471583c57e1ef2d4d995091f8c1a07fcf4c591f",
+      "result_sha256": "7c4287aa057fa5d18102ed8f64dc0a1f613d4d40bed746ba9060be20e5bff24d",
+      "patch_base": "merged",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-verifiedyoutubesourcedownloader",
+      "path": "app/src/main/java/app/morphe/manager/domain/update/VerifiedYouTubeSourceDownloader.kt",
+      "inputs": {
+        "base": null,
+        "local": "5154a41d9dfd3383d893525a2e7ce4fb6d1a19a814500a2957dcaeb483f5b02c",
+        "upstream": null,
+        "merged": "5154a41d9dfd3383d893525a2e7ce4fb6d1a19a814500a2957dcaeb483f5b02c"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-verifiedyoutubesourcedownloader.patch",
+      "patch_sha256": "37b6321d983af33376a2bcff8e172b8f68d9e1e3fb65b2162d0a7b29c3b3e97c",
+      "result_sha256": "c06eecc0a1b83246c6400442e90dd7b1dcc3ef150225ed454aedbfe668dca9e2",
+      "patch_base": "merged",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-homescreen",
+      "path": "app/src/main/java/app/morphe/manager/ui/screen/HomeScreen.kt",
+      "inputs": {
+        "base": "10431aa5ec780687388cec68e72e53f4cf4b793b2be16f667588de2fdd4d4156",
+        "local": "2ad41f5f4318170c6f3a5032d6b29e393df5c2c47ee98d581d968ddb56ee07a5",
+        "upstream": "c5bce23d2f6cafcb7147ba0cf172bb6cf119066d952b22e13bf7e8cff9d2cf53",
+        "merged": "1442dfbf2048bb5f700d9a3641ecbcc2236c73c77d9b3b055ac8ffc1c083ab9e"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-homescreen.patch",
+      "patch_sha256": "f7b177a34c54489b6440dbd638a6f74a243c32386f08146acc83f60d12fce756",
+      "result_sha256": "291af13e0f97e7f7507e4603d0b1e9516f558ebba20beb3b876bf137a5aad5ff",
+      "patch_base": "merged",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
+    },
+    {
+      "id": "manager-2.13.0-patchbundlerepositorytest",
+      "path": "app/src/test/java/app/morphe/manager/domain/repository/PatchBundleRepositoryTest.kt",
+      "inputs": {
+        "base": null,
+        "local": null,
+        "upstream": "1c32dc8fe53df9069f20d8edc5ed313c5ef08fd1e63e77226749848f53f45c6a",
+        "merged": "1c32dc8fe53df9069f20d8edc5ed313c5ef08fd1e63e77226749848f53f45c6a"
+      },
+      "patch": "config/upstream-resolutions/manager-2.13.0-patchbundlerepositorytest.patch",
+      "patch_sha256": "36299da77e87a50827aaa21ce6d3cfa68df7fb23033399c92577701e3c18c2b0",
+      "result_sha256": "34e8c47962840fdfcba89e68aa7e44986baae9b93f194991e73c9b8362c160e0",
+      "patch_base": "merged",
+      "requires": [
+        "manager-2.13.0-libs-versions"
+      ]
     }
   ]
 }

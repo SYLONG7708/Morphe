@@ -1,0 +1,71 @@
+--- a/app/src/main/java/app/morphe/manager/ui/viewmodel/PatchFlow.kt
++++ b/app/src/main/java/app/morphe/manager/ui/viewmodel/PatchFlow.kt
+@@ -40,4 +40,6 @@
+ import app.morphe.manager.domain.manager.*
+ import app.morphe.manager.domain.repository.*
++import app.morphe.manager.domain.selection.PatchSelectionUtils.restrictTo
++import app.morphe.manager.domain.selection.PatchSelectionUtils.sanitizeForPatcher
+ import app.morphe.manager.domain.selection.PickedConfiguration
+ import app.morphe.manager.domain.selection.RunPlan
+@@ -45,4 +47,10 @@
+ import app.morphe.manager.domain.selection.RunRequest
+ import app.morphe.manager.domain.selection.SavedPatchConfiguration
++import app.morphe.manager.domain.selection.appliedPatches
++import app.morphe.manager.domain.selection.configurationKey
++import app.morphe.manager.domain.selection.patchDeclaresPackageName
++import app.morphe.manager.domain.selection.pendingConfigurationKey
++import app.morphe.manager.domain.selection.selectsRename
++import app.morphe.manager.notification.UserMessages
+ import app.morphe.manager.patcher.patch.*
+ import app.morphe.manager.patcher.patch.PatchBundleInfo.Extensions.otherBuildPatchesByUid
+@@ -51,9 +59,5 @@
+ import app.morphe.manager.ui.model.*
+ import app.morphe.manager.ui.model.navigation.Patcher
+-import app.morphe.manager.ui.screen.home.buildText
+-import app.morphe.manager.ui.screen.shared.UserMessages
+ import app.morphe.manager.util.*
+-import app.morphe.manager.util.PatchSelectionUtils.restrictTo
+-import app.morphe.manager.util.PatchSelectionUtils.sanitizeForPatcher
+ import app.morphe.patcher.apk.SplitArchive
+ import app.morphe.patcher.patch.AppTarget
+@@ -307,4 +311,6 @@
+         automaticMode: OneTapYouTubeMode? = null,
+     ) {
++        // A run still on its way to a dialog gives way, or it would go on in the session of this one
++        stepJob?.cancel()
+         session = sessionFor(packageName, repatchedPackageName, patchedFrom).let { current ->
+             if (automaticMode == OneTapYouTubeMode.LOCAL_INSTALLED) {
+@@ -691,5 +697,5 @@
+         // Written before moving on, so the APK dialog already counts them as hidden
+         if (rememberChoice) {
+-            val offeredUids = dialog.candidates.mapTo(mutableSetOf()) { (bundle, _) -> bundle.uid }
++            val offeredUids = dialog.candidates.mapTo(mutableSetOf()) { [bundle, _] -> bundle.uid }
+             withContext(Dispatchers.IO) {
+                 sourceMuteRepository.keepOnly(packageName, bundleUid, offeredUids)
+@@ -754,7 +760,8 @@
+             )
+         val shouldAutoUseSaved = !expertMode &&
++            current.savedApk?.isCopyOf(current.selectedVersion) == true &&
+             OneTapSourcePolicy.useSaved(
+                 mode = automaticMode,
+-                savedVersion = current.savedApk?.version,
++                savedVersion = current.savedApk.version,
+                 recommendedVersion = recommendedVersion?.version,
+             )
+@@ -1628,6 +1635,7 @@
+         // app instead would hand the app the copy's patches. Only the bundles offered by the
+         // dialog are covered by this selection, so bundles that were disabled or held back at
+-        // patch time keep whatever the user saved for them earlier
+-        pendingConfigurationKey(
++        // patch time keep whatever the user saved for them earlier. Simple mode opens the dialog
++        // without what is saved, and would replace it with the few patches picked there
++        if (isExpertMode()) pendingConfigurationKey(
+             originalPackageName = selectedApp.packageName,
+             repatchedPackageName = session?.repatchPackageName,
+@@ -1840,5 +1848,5 @@
+     /** Starts the flow for [appName], an app no source names, at picking its APK. */
+     fun startOtherAppsFlow(appName: String) {
+-        endRun()
++        dismiss()
+         session = PatchFlowSession(packageName = null, appName = appName)
+         patcherProcesses.startAhead()

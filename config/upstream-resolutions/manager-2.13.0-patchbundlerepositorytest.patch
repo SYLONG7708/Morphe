@@ -1,0 +1,74 @@
+--- a/app/src/test/java/app/morphe/manager/domain/repository/PatchBundleRepositoryTest.kt
++++ b/app/src/test/java/app/morphe/manager/domain/repository/PatchBundleRepositoryTest.kt
+@@ -29,4 +29,6 @@
+ import app.morphe.manager.domain.repository.PatchBundleRepository.Companion.DEFAULT_SOURCE_UID
+ import app.morphe.manager.domain.repository.PatchBundleRepository.LocalFileCheck
++import app.morphe.manager.util.SOURCE_REPO_URL
++import app.morphe.patcher.patch.patch
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.CoroutineStart
+@@ -59,5 +61,7 @@
+ import kotlin.test.BeforeTest
+ import kotlin.test.Test
++import kotlin.test.assertContentEquals
+ import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
+ import kotlin.test.assertIs
+ import kotlin.test.assertNotNull
+@@ -115,9 +119,23 @@
+     private fun test(block: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(20.seconds, block) }
+ 
+-    private fun bundle(content: Int) = ByteArrayOutputStream().also { out ->
++    // The channel checks patch metadata before replacing an installed bundle. Supply a
++    // real patch class for the JVM test loader alongside the per-version dex fixture.
++    object FixturePatch {
++        @JvmStatic
++        fun fixture() = patch(name = "Repository fixture", default = false) {}
++    }
++
++    private fun bundle(content: Int, includePatch: Boolean = true) = ByteArrayOutputStream().also { out ->
+         ZipOutputStream(out).use { zip ->
+             zip.putNextEntry(ZipEntry("classes.dex"))
+             zip.write(ByteArray(1024) { content.toByte() })
+             zip.closeEntry()
++            if (includePatch) {
++                val type = FixturePatch::class.java
++                val entry = type.name.replace('.', '/') + ".class"
++                zip.putNextEntry(ZipEntry(entry))
++                checkNotNull(type.getResourceAsStream("/$entry")).use { it.copyTo(zip) }
++                zip.closeEntry()
++            }
+         }
+     }.toByteArray()
+@@ -175,4 +193,16 @@
+ 
+     @Test
++    fun `a download without a loadable patch leaves the installed bundle intact`() = test {
++        val installed = source(addSource("one"))!!
++        val previous = installed.patchesJarFile.readBytes()
++        installed.makeReplaceable()
++        publish("one", "2.0.0")
++        pages["https://one.example.com/2.0.0.mpp"] = bundle(2, includePatch = false)
++
++        assertFailsWith<IllegalStateException> { installed.downloadLatest() }
++        assertContentEquals(previous, installed.patchesJarFile.readBytes())
++    }
++
++    @Test
+     fun `a source that cannot be reached is reported beside the ones that can`() = test {
+         val [broken, working] = repository.createRemotes(
+@@ -190,11 +220,12 @@
+         val uid = addSource("one")
+ 
++        val builtIn = SOURCE_REPO_URL.removePrefix("https://")
+         fun reason(url: String) = assertIs<RemoteUrlCheck.Rejected>(repository.checkRemoteUrl(url)).reason
+         assertEquals(RemoteSourceRejection.Invalid, reason("https://github.com/owner"))
+         assertEquals(RemoteSourceRejection.Duplicate, reason(link.replace("one.", "ONE.")))
+-        assertEquals(RemoteSourceRejection.Duplicate, reason("github.com/MorpheApp/morphe-patches"))
++        assertEquals(RemoteSourceRejection.Duplicate, reason(builtIn))
+         assertIs<RemoteUrlCheck.Accepted>(repository.checkRemoteUrl(link, replacing = source(uid)))
+         assertEquals(uid, repository.existingSourceUid(link))
+-        assertEquals(DEFAULT_SOURCE_UID, repository.existingSourceUid("github.com/MorpheApp/morphe-patches"))
++        assertEquals(DEFAULT_SOURCE_UID, repository.existingSourceUid(builtIn))
+         assertNull(repository.existingSourceUid("https://two.example.com/patches-bundle.json"))
+     }

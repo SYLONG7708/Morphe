@@ -1,0 +1,16 @@
+--- a/app/src/main/java/app/morphe/manager/ui/viewmodel/HomeViewModel.kt
++++ b/app/src/main/java/app/morphe/manager/ui/viewmodel/HomeViewModel.kt
+@@ -132,4 +132,7 @@
+     // Read by the patch flow and the check that lets it start, so the two never disagree
+     private val loadedVersions = versionCatalog.loadedVersions
++    val oneTapReady = combine(loadedVersions, availablePatches, bundleUpdateProgress) { versions, count, progress ->
++        versions != null && count > 0 && progress == null
++    }.distinctUntilChanged()
+ 
+     // Convenience accessor - reads the current value synchronously for non-reactive call sites
+@@ -137,4 +140,5 @@
+ 
+     init {
++        patchFlow.requestInstallPermission = { showAndroid11Dialog = true }
+         observeManagerUpdate()
+         // As the sources are checked on launch, see PatchBundleRepository.updateCheck

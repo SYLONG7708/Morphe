@@ -1,0 +1,58 @@
+--- a/app/src/main/java/app/morphe/manager/domain/worker/PatcherWorker.kt
++++ b/app/src/main/java/app/morphe/manager/domain/worker/PatcherWorker.kt
+@@ -34,4 +34,6 @@
+ import app.morphe.manager.domain.repository.PatchBundleRepository
+ import app.morphe.manager.domain.selection.PatchSelectionUtils.restrictTo
++import app.morphe.manager.domain.update.SafeIntegrationProfile
++import app.morphe.manager.license.DeviceLicenseManager
+ import app.morphe.manager.notification.CompletionSound
+ import app.morphe.manager.notification.OngoingContent
+@@ -51,4 +53,5 @@
+ import app.morphe.manager.patcher.runtime.PatcherVm
+ import app.morphe.manager.patcher.runtime.Runtime
++import app.morphe.manager.patcher.util.NativeLibs
+ import app.morphe.manager.service.ForegroundWork
+ import app.morphe.manager.util.*
+@@ -173,4 +176,9 @@
+ 
+     override suspend fun doWork(): Result {
++        if (!DeviceLicenseManager.isLicensed(applicationContext)) {
++            Log.e(LOG_TAG, "Refusing to patch without a valid device-bound license".logFmt())
++            return Result.failure()
++        }
++
+         // Also on a retry: the system brings WorkManager's foreground service back with the dead
+         // process's ongoing notification, and WorkManager only takes it down for work it moved there
+@@ -245,7 +253,24 @@
+             val elapsed = patch(args, inputFile, patchedApk, reports)
+ 
++            if (args.packageName == SafeIntegrationProfile.GOOGLE_YOUTUBE_PACKAGE) {
++                val outputAbis = NativeLibs.abisOf(patchedApk)
++                val preferred = NativeLibs.preferredAbi(outputAbis.toSet(), Build.SUPPORTED_ABIS.toList())
++                check(outputAbis.isEmpty() || (preferred != null && outputAbis.all { it == preferred })) {
++                    "YouTube output architecture ${outputAbis.joinToString()} does not match " +
++                        "this Android system: ${Build.SUPPORTED_ABIS.joinToString()}"
++                }
++                args.logger.info("Automatic YouTube architecture: ${preferred ?: "universal"}")
++            }
++
+             reports.onSigning()
+             val signTime = measureTime {
+                 keystoreManager.sign(patchedApk)
++                SafeIntegrationProfile.expectedPatchedPackage(args.packageName, args.selectedPatches)?.let { expected ->
++                    val actual = pm.getPackageInfo(patchedApk)?.packageName
++                    check(actual == expected) {
++                        "UIS7870 safety gate rejected patched package ${actual ?: "<unreadable>"}; expected $expected"
++                    }
++                    args.logger.info("UIS7870 safety gate accepted output package=$actual")
++                }
+                 withContext(Dispatchers.IO) {
+                     Files.move(patchedApk.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING)
+@@ -313,5 +338,6 @@
+     private suspend fun patch(args: Args, inputFile: File, patchedApk: File, reports: RunReports): Duration {
+         val vm = patcherProcesses.preferredVm()
+-        val stripNativeLibs = prefs.stripUnusedNativeLibs.get()
++        val stripNativeLibs = args.packageName == SafeIntegrationProfile.GOOGLE_YOUTUBE_PACKAGE ||
++            prefs.stripUnusedNativeLibs.get()
+ 
+         args.logger.info(PatchRunLog.build(stripNativeLibs))
