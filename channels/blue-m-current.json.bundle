@@ -1,25 +1,25 @@
-AX2xE6ciuFgyE0DMKn3jnUpgK+ymenTp+M52RvTNJbdoFI96E+beJXlCowCFZsuFf5niB+NEA8MWTbs4nH996179SJ9byzg7sZtO5LBVpdMepQBb+DdGeY9cLqjcowtB8ngc3RdDoPL54L5TucUVDMI7f4BW5mnK35oVzY+GC8pgXjDTy8zY2+LEsanIJgqrtPOt6+6+q0ugzlCtVFJTUQy+O6HDOnPNN+9qLfJ0/w4IsRF2YDeXVhnwv8WOQHL4+dfqoNF72kCantjcLxsXGxC62xiCKaPOpVeR4PcKWXJVU61uvZ3dCFlga75uMns4Eq5/kdURMb0yx9ZcPgjp3AvROE9ai5xrrJCu6Ed/SV1o/aG92pmb1h2zbSIdaq1rexKYVcnvwO2dgpb7tpQ0YlDSw+Fy5To69sI5qVTPI5tsXnNIYFcYFaFkI4bQPI4W+k+47kT9fdmjmUEruDITCvqLl+QZjGbSOf7ZxgeaPuVU29jjjQQZ6FTJo8/uP/0FP1xk8qQur5zj/FjuA91S1k17oTc98rFL0G8jr/JSlkH0SPoVoORa4yOpxjgjsvjsPUEBniy4XdMMQxDAILGz9TH5e1DsUkhpXrFbm7JAc0BZBiAfhEuUVN61ThUR+Pp0nLlPsmCRhZ6JMf1e76WrOORT/IWw97dbF1W1dA0Tkk8=
+AhyAJCL22qAVDjk0ZaeHt8eVlTXLgYJ/2ueE13N7eMWTefl6oq/ku9M96H95LmXIeKakJFe1iQ/B6x7hFyX1nN+zwmdxDkar6gqJwXI9/waWLaAWY88lRp0QDAHISSXaqRlE8d9aW9tfkE50xeT45Xl2qZOWp/GTp6jrIGp1uh/gno91sVr+m+mvUdYmUFabcZpVSBGfSnRra9pwbTUsDjq/BElqXVH0/y+vLl5BC702svKt6mvagah5pA8DqX4Z2bhh8EeYTLIdGl/zqIMpJNwQ9OWZm15OE+Y9dWYErP+5bIswUnUe4prjXiene5i2JEVgFHLN77yIq1L0aUCHQfQmo8dvKPUGp3mAAC6T2Wok0rwcuwZ7SCUwYhiU8hIri8Aj9Pugrh3KUzCSh1jTPfSPGdCFtSCfdr2mf4HMswOYu4OPFaDrXAOlmuyxMP3Rz/kCvQz5e/cKJFQEFyN4F65xhOgYkAzC2RYHHaUOzpbP/Llw1+zN6/fqDMRbJBuW827m04Yeoo99wW++fweVzRj/sltjpvxtIY1iGfRSWny/iXCdj2gMzKCeDeiGkqvLiIe0YiAgXR40zS/EdC+4Yw3otq8EZRE5e9klllQnGy+mjNVBOCU+qCz7ZbqcXdaGiIZI2d1jia8xt6OZ5evrKeBEqiD8sSgIah4pzQYIK5w=
 {
   "schema": 1,
   "channel": "blue-m-stable",
-  "sequence": 2026100950,
-  "published_at": "2026-12-28T07:23:16.888118+00:00",
+  "sequence": 2026100951,
+  "published_at": "2026-12-28T07:27:09.453464+00:00",
   "upstream": {
     "policy": "morphe-recommended-stable",
-    "patches_version": "2.7.0",
+    "patches_version": "2.8.0",
     "youtube_version": "21.23.492",
     "prerelease": false,
     "experimental": false,
     "source": "MorpheApp/morphe-patches",
-    "default_patch_support_count": 143
+    "default_patch_support_count": 144
   },
   "packages": [
     {
       "package": "app.morphe.android.youtube",
-      "version_code": 2026100950,
+      "version_code": 2026100951,
       "version_name": "21.23.492",
-      "size": 212143390,
-      "sha256": "f9147d1969f44b023ba3dbe0bbc3a5bc2c9112e4ae70c0a23001ecc35ddda6d1",
+      "size": 212512030,
+      "sha256": "aace8f052b1756f0d8598e396666dabe09b01e70e0611ac83e564181bcb0614d",
       "abis": [
         "arm64-v8a",
         "armeabi-v7a",
@@ -28,14 +28,14 @@ AX2xE6ciuFgyE0DMKn3jnUpgK+ymenTp+M52RvTNJbdoFI96E+beJXlCowCFZsuFf5niB+NEA8MWTbs4
       ],
       "min_sdk": 28,
       "signer_sha256": "7cee829c140e3ba32767e541e98d99a87214b80c7b3095692549131a2d6ebf02",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100950/BlueM-21.23.492-2026100950.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100951/BlueM-21.23.492-2026100951.apk"
     },
     {
-      "package": "app.revanced.android.gms",
-      "version_code": 255070343,
-      "version_name": "7.6.2",
-      "size": 113704551,
-      "sha256": "98a720b1cea6e1b507b2de634627be574993c3b92ec13bcaa411346678ea73a6",
+      "package": "app.morphe.android.gms",
+      "version_code": 255070354,
+      "version_name": "8.0.1",
+      "size": 117881389,
+      "sha256": "23eaef180f0c7ac0cc8ea2a9ad8fbeb9ff354422947c7ad591ce54f473020e4f",
       "abis": [
         "arm64-v8a",
         "armeabi-v7a",
@@ -44,7 +44,7 @@ AX2xE6ciuFgyE0DMKn3jnUpgK+ymenTp+M52RvTNJbdoFI96E+beJXlCowCFZsuFf5niB+NEA8MWTbs4
       ],
       "min_sdk": 21,
       "signer_sha256": "0b6c9515afb195fac59601696ba0a7907a0b217ccf720b43148427ccf64343e7",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100950/MicroG-7.6.2.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100951/MicroG-8.0.1.apk"
     }
   ],
   "client": {
@@ -53,10 +53,10 @@ AX2xE6ciuFgyE0DMKn3jnUpgK+ymenTp+M52RvTNJbdoFI96E+beJXlCowCFZsuFf5niB+NEA8MWTbs4
       "dex": 13,
       "classes": 18934,
       "hot_methods": 38378,
-      "sha256": "555f682f32733817b3ef76ff1302570ef983392923a9ec6f6a5919513e9ba53e"
+      "sha256": "45cc36e88b05944a20e948de085bb5fa9c503345c592061723a4b86dd56ff2a9"
     },
-    "fingerprint": "a6cbfc9f48a0db9045066808fcd93d7953fb6f5c5e9d115d8ea60c5a01bb7166",
-    "source_commit": "e4d7a7122a72fc37f6150d2eee7a2fffc02388fa"
+    "fingerprint": "afd0749d9118df47d0200494a0f617ace756aef20a1233946595b97b23a8e46e",
+    "source_commit": "94725a56c09e35cd168d35283e3c1af5f90b25ad"
   },
   "playback": {
     "schema": 1,
