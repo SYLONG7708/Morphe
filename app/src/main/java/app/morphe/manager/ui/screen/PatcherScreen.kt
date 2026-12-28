@@ -28,7 +28,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.morphe.manager.R
+import app.morphe.manager.domain.installer.shareApks
 import app.morphe.manager.domain.manager.PreferencesManager
+import app.morphe.manager.ui.model.PatcherErrorInfo
 import app.morphe.manager.ui.screen.home.AppLinksDialog
 import app.morphe.manager.ui.screen.patcher.*
 import app.morphe.manager.ui.screen.settings.system.InstallerFlowDialogs
@@ -36,10 +38,7 @@ import app.morphe.manager.ui.screen.shared.*
 import app.morphe.manager.ui.viewmodel.InstallViewModel
 import app.morphe.manager.ui.viewmodel.PatcherViewModel
 import app.morphe.manager.util.APK_MIMETYPE
-import app.morphe.manager.util.EventEffect
 import app.morphe.manager.util.RequestInstallAppsContract
-import app.morphe.manager.util.rememberDocumentSaver
-import app.morphe.manager.util.shareApks
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -127,7 +126,7 @@ private fun PatcherScreenContent(
 
     val installAppsPermissionLauncher = rememberLauncherForActivityResult(
         contract = RequestInstallAppsContract,
-        onResult = installViewModel::onInstallPermissionResult
+        onResult = { installViewModel.onInstallPermissionResult(context.packageManager.canRequestPackageInstalls()) }
     )
     LaunchedEffect(installViewModel.installPermissionRequestPending) {
         if (installViewModel.installPermissionRequestPending) {
@@ -152,7 +151,6 @@ private fun PatcherScreenContent(
         }
     }
 
-    val patchesProgress = patcherViewModel.patchesProgress
     val unknownErrorText = stringResource(R.string.patcher_unknown_error)
 
     // A failed run opens the error dialog once. The event is not heard again by a recreated
@@ -176,8 +174,6 @@ private fun PatcherScreenContent(
             onBackClick()
         }
     }
-
-    KeepScreenOn(patcherViewModel.isPatching)
 
     val exportApk = rememberDocumentSaver(APK_MIMETYPE, patcherViewModel::export)
     var showExportDestination by rememberSaveable { mutableStateOf(false) }
@@ -476,7 +472,6 @@ private fun PatcherScreenContent(
                     if (useExpertMode) {
                         ExpertPatchingInProgress(
                             progress = { displayProgress.value },
-                            patchesProgress = patchesProgress,
                             patchProgress = patcherViewModel.patchRun,
                             packageName = patcherViewModel.packageName,
                             patcherSucceeded = patcherSucceeded,
@@ -486,7 +481,6 @@ private fun PatcherScreenContent(
                     } else {
                         SimplePatchingInProgress(
                             progress = { displayProgress.value },
-                            patchesProgress = patchesProgress,
                             patchProgress = patcherViewModel.patchRun,
                             showLongStepWarning = showLongStepWarning,
                             onCancelClick = { showCancelDialog = true },
@@ -549,7 +543,7 @@ private fun PatcherScreenContent(
                     PatchingFailed(
                         summary = patchedAppSummary,
                         errorMessage = patcherViewModel.failureMessage,
-                        failedPatch = patcherViewModel.patchRun.failedPatch,
+                        failedPatch = patcherViewModel.failedPatch,
                         onHomeClick = onBackClick,
                         onErrorClick = { shownFailure = PatcherFailure.PATCHING },
                         warningCount = runReport?.warnings?.size,

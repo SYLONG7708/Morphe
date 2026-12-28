@@ -9,6 +9,7 @@ import android.os.Build
 import app.morphe.manager.BuildConfig
 import app.morphe.manager.data.platform.Filesystem
 import app.morphe.manager.data.platform.NetworkInfo
+import app.morphe.manager.domain.apk.PM
 import app.morphe.manager.domain.installer.InstallResult
 import app.morphe.manager.domain.installer.RootInstaller
 import app.morphe.manager.domain.installer.SessionDeadException
@@ -17,10 +18,9 @@ import app.morphe.manager.domain.manager.PreferencesManager
 import app.morphe.manager.domain.repository.InstalledAppRepository
 import app.morphe.manager.domain.repository.OriginalApkRepository
 import app.morphe.manager.domain.repository.PatchBundleRepository
+import app.morphe.manager.domain.selection.bundleVersions
 import app.morphe.manager.network.service.HttpService
 import app.morphe.manager.network.utils.getOrThrow
-import app.morphe.manager.util.PM
-import app.morphe.manager.util.bundleVersions
 import app.morphe.patcher.patch.compareVersions
 import app.morphe.manager.util.sha256OrNull
 import io.ktor.client.request.header

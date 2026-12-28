@@ -8,10 +8,10 @@ import android.os.Build
 import android.util.Log
 import app.morphe.manager.BuildConfig
 import app.morphe.manager.data.platform.Filesystem
+import app.morphe.manager.domain.apk.PM
 import app.morphe.manager.network.service.HttpService
 import app.morphe.manager.network.utils.getOrThrow
 import app.morphe.manager.patcher.util.NativeLibs
-import app.morphe.manager.util.PM
 import app.morphe.manager.util.sha256OrNull
 import com.android.apksig.ApkVerifier
 import io.ktor.client.request.header

@@ -233,6 +233,8 @@ dependencies {
     testImplementation(libs.robolectric)
     // Checks the dependency graph, which only fails at runtime otherwise
     testImplementation(libs.koin.test)
+    // Writes the manifests of APKs a test reads back
+    testImplementation(libs.arsclib)
     debugImplementation(libs.compose.ui.test.manifest)
 }
 
@@ -633,7 +635,9 @@ kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17
         freeCompilerArgs.addAll(
-            "-opt-in=kotlin.time.ExperimentalTime"
+            "-opt-in=kotlin.time.ExperimentalTime",
+            // It mostly reports runCatching around cleanup, whose failure is ignored on purpose
+            "-Xreturn-value-checker=disable"
         )
     }
 }

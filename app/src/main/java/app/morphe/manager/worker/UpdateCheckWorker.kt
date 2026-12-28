@@ -9,6 +9,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.*
 import app.morphe.manager.domain.manager.PreferencesManager
+import app.morphe.manager.domain.manager.ScheduleInterval
 import app.morphe.manager.domain.update.EcosystemUpdateCoordinator
 import app.morphe.manager.domain.update.UpdateStatus
 import app.morphe.manager.notification.UpdateNotifications

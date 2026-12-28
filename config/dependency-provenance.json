@@ -108,5 +108,16 @@
       "morphe-patcher-2.9.1.pom": "9d2c8c0548494397aeb32dfcd59a55e33c4f834c1a0e90e1b01b7985c8373c99"
     },
     "tag": "v2.9.1"
+  },
+  "morphe-patcher:2.9.2": {
+    "commit": "f6c415db98aebf577727fbfb51b9ca3dd55e0490",
+    "repository": "MorpheApp/morphe-patcher",
+    "sha256": {
+      "morphe-patcher-2.9.2-sources.jar": "6f25565b8429e8049906a52427a7ba13538985460c6ed9462da95d952293b70e",
+      "morphe-patcher-2.9.2.jar": "fe15a74129b4bbd4fe73ede5c703a92594159f1a2eb076da3ab1b9810e8194cc",
+      "morphe-patcher-2.9.2.module": "60a305f6a2c7612262604137ece405de0da585d4479356d17ed2797ffeae272f",
+      "morphe-patcher-2.9.2.pom": "3bc454b1d43e109214bcb63b8ba971275cfd5c0b8422de58abb402f6f9873672"
+    },
+    "tag": "v2.9.2"
   }
 }
