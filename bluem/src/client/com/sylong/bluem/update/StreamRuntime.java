@@ -13,6 +13,11 @@ final class StreamRuntime {
     private static final String ENGINE = "app.morphe.extension.shared.spoof.js.JavaScriptEngineSupport";
     private static final String SANDBOX = "androidx.javascriptengine.JavaScriptSandbox";
     private static boolean prepared, largeScripts;
+    // A transient bind error must never result in an update prompt.
+    private static volatile WebViewAdvice.State advice = WebViewAdvice.State.UNKNOWN;
+    private static volatile String inspectedId = "";
+    static WebViewAdvice.State advice() { return advice; }
+    static String inspectedId() { return inspectedId; }
     // The worker only publishes a successful result after closing the JS sandbox.
     private static volatile String pendingRuntime;
     private static String runtimeId() {
@@ -47,6 +52,8 @@ final class StreamRuntime {
             SharedPreferences prefs = context.getSharedPreferences("bluem_updates", Context.MODE_PRIVATE);
             boolean verified = !runtime.isEmpty() && runtime.equals(prefs.getString("js_feature_runtime", ""));
             largeScripts = basic && verified && prefs.getBoolean("js_large_scripts", false);
+            inspectedId = runtime;
+            advice = WebViewAdvice.result(!runtime.isEmpty(), basic, verified, largeScripts);
             if (!largeScripts) {
                 // Do this before MainActivity.onCreate starts the first player request.
                 engine.getMethod("setDeviceSupportsJsEngine", boolean.class).invoke(null, false);
@@ -63,7 +70,7 @@ final class StreamRuntime {
     private static void probe(Context context, SharedPreferences prefs, String runtime) {
         Thread worker = new Thread(() -> {
             Object sandbox = null;
-            boolean confirmed = false;
+            boolean confirmed = false, tested = false;
             Future<?> pending = null;
             try {
                 Class<?> type = Class.forName(SANDBOX);
@@ -74,6 +81,7 @@ final class StreamRuntime {
                 boolean supported = Boolean.TRUE.equals(type.getMethod("isFeatureSupported", String.class).invoke(sandbox, feature));
                 prefs.edit().putString("js_feature_runtime", runtime).putBoolean("js_large_scripts", supported).apply();
                 confirmed = supported;
+                tested = true;
                 Log.i("BlueMRecovery", "SCRIPT_FEATURE_VERIFIED large_scripts=" + supported);
             } catch (Exception | LinkageError error) {
                 // A transient bind/timeout is not cached as a permanent incompatibility.
@@ -81,11 +89,13 @@ final class StreamRuntime {
             } finally {
                 if (sandbox != null) {
                     try { sandbox.getClass().getMethod("close").invoke(sandbox); }
-                    catch (Exception | LinkageError ignored) { confirmed = false; }
+                    catch (Exception | LinkageError ignored) { confirmed = false; tested = false; }
                 } else if (pending != null) {
                     try { pending.cancel(true); } catch (RuntimeException ignored) {}
                 }
                 if (confirmed) pendingRuntime = runtime;
+                advice = tested ? WebViewAdvice.result(true, true, true, confirmed)
+                    : WebViewAdvice.State.RETRY;
             }
         }, "BlueM-script-capability");
         worker.setDaemon(true);

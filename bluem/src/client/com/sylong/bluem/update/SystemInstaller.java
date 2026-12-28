@@ -17,9 +17,9 @@ final class SystemInstaller {
     static Intent forUpdate(Activity activity, UpdatePolicy.Item item) {
         if (!UpdatePolicy.YOUTUBE.equals(activity.getPackageName())) return null;
         boolean replacingService = false;
-        if (UpdatePolicy.MICROG.equals(item.pkg)) {
+        if (UpdatePolicy.service(item.pkg)) {
             try {
-                activity.getPackageManager().getApplicationInfo(UpdatePolicy.MICROG, 0);
+                activity.getPackageManager().getApplicationInfo(item.pkg, 0);
                 replacingService = true;
             } catch (PackageManager.NameNotFoundException absent) {
                 // A clean install has no existing service clients. Keep the automatic first-run return.

@@ -118,6 +118,8 @@ public final class ManifestPatchTest {
         }
         require(partners.remove("com.android.packageinstaller") && partners.remove("com.google.android.packageinstaller"),
                 "OS APK installer visibility missing");
+        require(partners.remove("app.morphe.android.gms") && partners.remove("app.revanced.android.gms")
+                && partners.remove("com.android.vending"), "Transition companion and store visibility missing");
         require(partners.equals(qa ? Set.of("tw.com.sylong.tvcar", "tw.com.sylong.tvcar.direct")
                 : Set.of("tw.com.sylong.tvcar")), "Partner visibility boundary changed");
         ResXmlElement receiver = find(app, "receiver", "com.sylong.bluem.update.QaReceiver");

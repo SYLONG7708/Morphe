@@ -34,6 +34,26 @@ public final class ClientPolicy {
         return known && previousJs == currentJs;
     }
 
+    /** A confirmed 90 s choice remains useful only if it is still in the
+     * compatible set, did not rely on JS, and is not cooling down. */
+    public static boolean retainConfirmed(boolean known, String lastGood, boolean healthy,
+            List<String> compatible, Set<String> requiresJs, long failedUntil, long now) {
+        return known && healthy && !lastGood.isEmpty() && compatible.contains(lastGood)
+                && !requiresJs.contains(lastGood) && failedUntil <= now;
+    }
+
+    /** A bounded refresh of the current source is preferable to silently
+     * consuming a recovery slot when no other eligible source exists. */
+    public static String nextAvailable(List<String> compatible, Set<String> tried,
+            Map<String, Long> blockedUntil, long now, String chosen) {
+        for (String candidate : compatible) {
+            Long blocked = blockedUntil.get(candidate);
+            if (!candidate.equals(chosen) && !tried.contains(candidate)
+                    && (blocked == null || blocked <= now)) return candidate;
+        }
+        return null;
+    }
+
     public static String choose(List<String> compatible, String explicit, String healthy,
             Map<String, Long> blockedUntil, long now) {
         List<String> candidates = new ArrayList<>();

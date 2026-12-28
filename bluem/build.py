@@ -143,6 +143,7 @@ def build(variant, code, name, unsigned_only=False):
         url = 'http://127.0.0.1:8873/blue-m-stable.json' if qa else CHANNEL_URL
         upstream_url = 'http://127.0.0.1:8873/patches-list.json' if qa else 'https://raw.githubusercontent.com/MorpheApp/morphe-patches/main/patches-list.json'
         generated.write_text('package com.sylong.bluem.update;\npublic final class BuildConfig {\n' +
+            f' public static final boolean MODERN_SERVICE = false;\n' +
             f' public static final boolean QA = {str(qa).lower()};\n public static final String CHANNEL_URL = "{url}";\n' +
             ' public static final boolean RECOVERY_AVAILABLE = true;\n' +
             f' public static final String PLAYBACK_CLIENT_API = "{playback_client_api}";\n' +

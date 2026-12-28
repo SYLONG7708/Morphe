@@ -36,6 +36,13 @@ public final class PlaybackSignals {
         if (mediaState == 3 || mediaState == 6 || mediaState == 8) return false;
         return state.equals("PAUSED") || state.equals("ENDED");
     }
+    // The current upstream VideoState has no BUFFERING enum. Android state 8
+    // also appears while casting. Require a confirmed local, visible watch session.
+    public static boolean localConnecting(boolean focusedWatch, boolean local, String state,
+            int media, boolean moving, boolean paused, boolean blocked) {
+        return focusedWatch && local && media == 8 && !moving && !paused && !blocked
+            && ("NEW".equals(state) || "PLAYING".equals(state) || "null".equals(state));
+    }
     public static boolean stateError(String state, int mediaState, boolean progressing) {
         return !progressing && (state.equals("RECOVERABLE_ERROR") || state.equals("UNRECOVERABLE_ERROR") || mediaState == 7);
     }

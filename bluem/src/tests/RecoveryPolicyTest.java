@@ -77,6 +77,29 @@ public final class RecoveryPolicyTest {
                     ==RecoveryPolicy.Action.NONE,"advance/seek/new video/ineligible/offline/pause must clear buffering");
         }
         System.out.println("UIS7870 frozen-position trace and six interruption cases PASS");
+        for (int scenario=0;scenario<11;scenario++) {
+            p = new RecoveryPolicy(); int actual = 0;
+            for (int sec = 0;sec<=62;sec++) {
+                if(scenario==9 && sec>=18 && sec<=21)continue;
+                boolean before=sec<18, focus=scenario!=1 || before;
+                boolean on=scenario!=2 || before, paused=scenario==3 && !before;
+                boolean enabled=focus && (scenario!=5 || before) && (scenario!=10 || sec!=18);
+                long pos=scenario==4 ? sec*1000 : scenario==6 && !before ? 10000 : 0;
+                String id=scenario==7 && !before ? "next" : "watch";
+                RecoveryPolicy.Action act=p.sample(sec*1000L,id,pos,scenario!=8 || before,
+                    on,paused,false,false,6000,enabled);
+                if (act!=RecoveryPolicy.Action.NONE) {
+                    actual++;
+                    int min=scenario==9?42:scenario==10?39:scenario==6?39:scenario==7?38:20;
+                    expect(sec==min+(actual-1)*21,"restart grace on interrupted connection " + scenario + " " + sec);
+                    expect(act==(actual==1?RecoveryPolicy.Action.REFRESH:RecoveryPolicy.Action.SWITCH),
+                        "bounded existing slot order " + scenario);
+                }
+            }
+            int target=scenario==0 ? 3 : scenario==6 || scenario==7 || scenario==10 ? 2 : scenario==9 ? 1 : 0;
+            expect(actual==target,"unexpected connection actions " + scenario + ": "+actual);
+        }
+        System.out.println("Connection watchdog: 11 continuous/paused/focus/offline/seek/switch/sample-gap traces PASS");
         System.out.println("RecoveryPolicyTest: buffering, explicit error, vanished position, long-video recovery, network return, backoff, rolling limit PASS");
     }
     static RecoveryPolicy.Action error(RecoveryPolicy p,long now,long position,boolean online) {

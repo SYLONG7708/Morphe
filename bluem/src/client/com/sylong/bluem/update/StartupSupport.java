@@ -11,8 +11,9 @@ import android.util.Log;
 /** MicroG setup must never terminate YouTube or throw when an OEM omits a settings page. */
 public final class StartupSupport {
     private StartupSupport() {}
+    static String companion() { return BuildConfig.MODERN_SERVICE ? UpdatePolicy.MODERN : UpdatePolicy.MICROG; }
     static boolean hasService(Context context) {
-        try { return context.getPackageManager().getApplicationInfo(UpdatePolicy.MICROG, 0).enabled; }
+        try { return context.getPackageManager().getApplicationInfo(companion(), 0).enabled; }
         catch (android.content.pm.PackageManager.NameNotFoundException absent) { return false; }
     }
     static void ensureService(Activity activity) {
@@ -22,7 +23,7 @@ public final class StartupSupport {
         }
     }
     static void openAppSettings(Activity activity) {
-        try { activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + UpdatePolicy.MICROG))); }
+        try { activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + companion()))); }
         catch (RuntimeException ignored) { android.widget.Toast.makeText(activity,"請從系統應用程式設定啟用 MicroG。",android.widget.Toast.LENGTH_LONG).show(); }
     }
     public static void open(Activity activity, String link) {
@@ -44,7 +45,7 @@ public final class StartupSupport {
     public static void openBatterySettings(Activity activity) {
         try {
             Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:" + UpdatePolicy.MICROG));
+                Uri.parse("package:" + companion()));
             activity.startActivityForResult(intent, 0);
         } catch (RuntimeException unavailable) {
             try {

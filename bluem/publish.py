@@ -44,6 +44,57 @@ def identity(apk, log):
     return json.loads((READY/'verification'/(apk.stem+'-identity.json')).read_text())
 
 
+
+
+def rollout():
+    config = json.loads((ROOT/'rollout.json').read_text(encoding='utf-8'))
+    if config.get('schema') != 1 or set(config) != {'schema','general','gt6'}:
+        raise ValueError('Expected the general and gt6 groups')
+    for group in ('general','gt6'):
+        rule = config[group]
+        if set(rule) != {'paused','hold_models','delay_minutes'} or type(rule['paused']) is not bool:
+            raise ValueError('Invalid group rule')
+        supported = {'gt6'} if group=='gt6' else {'7862','7870','7865','9863','825','ums512','unknown'}
+        if type(rule['hold_models']) is not list or not set(rule['hold_models']).issubset(supported):
+            raise ValueError('Invalid model hold')
+        if type(rule['delay_minutes']) is not int or not 0 <= rule['delay_minutes'] <= 1440:
+            raise ValueError('Invalid rollout delay')
+    return config
+
+
+def generate_routes(manifest, log):
+    config = rollout()
+    published = datetime.datetime.fromisoformat(manifest['published_at'])
+    for group in ('general','gt6'):
+        rule = config[group]
+        gate = published + datetime.timedelta(minutes=rule['delay_minutes'])
+        target = READY/('blue-m-'+group+'.json')
+        write(target, manifest | {'delivery':{'schema':1, 'group':group, 'paused':rule['paused'],
+            'hold_models':rule['hold_models'], 'not_before_ms':int(gate.timestamp()*1000)}})
+        build.sign_manifest(target, READY/(target.name+'.sig'), log)
+
+
+def files_for_release(bootstrap):
+    # All feeds refer to the same immutable APKs. Older clients must see the
+    # transition build and its original companion first, even after migration.
+    files=[]
+    for key in ('current','general','gt6') + (('stable',) if bootstrap else ()):
+        name='blue-m-'+key+'.json'
+        if key=='current':
+            for suffix in ('','.sig'):
+                shutil.copyfile(READY/('blue-m-stable.json'+suffix), READY/(name+suffix))
+        raw=(READY/name).read_bytes()
+        sig=(READY/(name+'.sig')).read_bytes().strip()
+        if not 0 < len(sig) <= 8192 or not 0 < len(raw) <= 131072:
+            raise ValueError('Invalid signed release length')
+        base64.b64decode(sig, validate=True)
+        if key in ('general','gt6') and json.loads(raw)['delivery']['group']!=key:
+            raise ValueError('Channel route differs from its signed audience')
+        (READY/(name+'.bundle')).write_bytes(sig+b'\n'+raw)
+        files.extend([name,name+'.sig',name+'.bundle'])
+    return files
+
+
 def prepare(local=False):
     READY.mkdir(parents=True, exist_ok=True)
     plan = json.loads((ROOT/'build/plan.json' if local else DIST/'plan.json').read_text())
@@ -89,8 +140,13 @@ def prepare(local=False):
         (ROOT/'build/tools').mkdir(parents=True, exist_ok=True)
         build.run([build.jtool('javac'), '-d', ROOT/'build/tools', ROOT/'src/tools/SignManifest.java'], log)
         build.sign_manifest(READY/'blue-m-stable.json', READY/'blue-m-stable.json.sig', log)
+        generate_routes(manifest, log)
     write(READY/'plan.json', plan)
     notes = f'''藍色 M 穩定版
+
+- 一般車機和賓士 GT6 使用同一份主程式，分開驗證簽署通道。依實際 WebView 功能顯示播放檢查，閒置時可前往 Google Play。原廠或商店未提供更新時請向原廠確認。
+- 舊版先經相容過渡版，收到新版 MicroG 時先安裝服務再換主程式。保留先前的服務，視需要重新登入或確認 Android 權限。
+
 
 YouTube {plan['selection']['youtube_version']} / Morphe patches {plan['selection']['patches_version']} / 官方 MicroG {plan['microg_version']}。
 
@@ -134,13 +190,26 @@ def publish():
     plan = json.loads((READY/'plan.json').read_text())
     manifest = json.loads((READY/'blue-m-stable.json').read_text())
     path = 'repos/'+REPO
-    previous = api(path+'/contents/channels/blue-m-stable.json')
+    bootstrap = not (ROOT.parent/'channels/blue-m-current.json').is_file()
+    location = '/contents/channels/blue-m-stable.json' if bootstrap else '/contents/channels/blue-m-current.json'
+    if bootstrap and not any(x['package']=='app.revanced.android.gms' for x in manifest['packages']):
+        raise ValueError('The transition release must retain the original MicroG package')
+    previous = api(path+location)
     prior_manifest = json.loads(base64.b64decode(previous['content']))
     if prior_manifest['sequence'] != plan['previous_sequence']:
         raise ValueError('Channel moved; rerun against the current release')
     if manifest['sequence'] <= prior_manifest['sequence']: raise ValueError('Channel rollback')
     tag = plan['tag']
     base = api(path+'/git/ref/heads/main')['object']['sha']
+    def check_source(ref):
+        if plan['source_commit']=='local-verified' or ref==plan['source_commit']: return
+        for folder in ('bluem',):
+            def subtree(revision):
+                tree=api(path+'/git/trees/'+revision)['tree']
+                return next(x['sha'] for x in tree if x['path']==folder)
+            if subtree(ref)!=subtree(plan['source_commit']):
+                raise ValueError('Release source or group policy changed. Rebuild the current branch.')
+    check_source(base)
     assets = [READY/p['url'].rsplit('/',1)[-1] for p in manifest['packages']]
     for item, file in zip(manifest['packages'], assets):
         if build.digest(file) != item['sha256']: raise ValueError('Prepared APK changed')
@@ -170,12 +239,13 @@ def publish():
         raise ValueError('Invalid signed release length')
     base64.b64decode(signature, validate=True)
     (READY/'blue-m-stable.json.bundle').write_bytes(signature + b'\n' + raw)
-    files = ['blue-m-stable.json','blue-m-stable.json.sig','blue-m-stable.json.bundle']
+    files = files_for_release(bootstrap)
     # The envelope and both legacy files move in one non-forced commit.
     for attempt in range(4):
         current = api(path+'/git/ref/heads/main')['object']['sha']
-        if api(path+'/contents/channels/blue-m-stable.json')['sha'] != previous['sha']:
+        if api(path+location)['sha'] != previous['sha']:
             raise ValueError('Concurrent channel publication; preserve it')
+        check_source(current)
         parent = api(path+'/git/commits/'+current)
         entries=[]
         for name in files:

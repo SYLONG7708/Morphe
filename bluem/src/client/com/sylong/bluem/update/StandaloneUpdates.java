@@ -73,12 +73,15 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     private enum Stage { IDLE, CHECKING, DOWNLOAD, VERIFY, PAUSED, READY, INSTALLING, CURRENT, RETRY }
     private Stage stage = Stage.IDLE;
     private String detail = "";
+    private final DeviceChannel channel = DeviceChannel.detect(Build.MODEL, Build.DEVICE, Build.PRODUCT,
+            Build.BOARD, Build.HARDWARE, Build.DISPLAY, Build.MANUFACTURER, Build.BRAND);
+    private boolean holdUpgrade;
     private final UpdateHomeEntry entry = new UpdateHomeEntry();
     private final Runnable refreshEntry = new Runnable() {
         @Override public void run() {
             Activity a = activity();
             if (a == null || a instanceof SetupActivity) return;
-            entry.update(a, homeStatus(), stage == Stage.READY || stage == Stage.RETRY && ready != null);
+            entry.update(a, homeStatus(), stage == Stage.READY || stage == Stage.RETRY && ready != null || suggestWebView());
             main.postDelayed(this, 1400);
         }
     };
@@ -144,7 +147,9 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         byte[] bytes, signature;
         try (InputStream in = new FileInputStream(new File(directory(), "release.json"))) { bytes = UpdatePolicy.readLimited(in, UpdatePolicy.MAX_MANIFEST); }
         try (InputStream in = new FileInputStream(new File(directory(), "release.sig"))) { signature = UpdatePolicy.readLimited(in, 8192); }
-        return UpdatePolicy.verify(bytes, signature, certificate(), prefs.getLong("sequence", 0), BuildConfig.QA);
+        UpdatePolicy.Release release=UpdatePolicy.verify(bytes, signature, certificate(), prefs.getLong("sequence", 0), BuildConfig.QA);
+        if (!BuildConfig.QA) channel.verify(new JSONObject(new String(bytes, "UTF-8")), true);
+        return release;
     }
     private void writePrivate(String name, byte[] value) throws IOException {
         File finalFile = new File(directory(), name);
@@ -195,11 +200,13 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
     private UpdatePolicy.Release fetchRelease() throws Exception {
         // Vendor validation probes can fail while GitHub is reachable. HTTPS and the signed
         // channel remain authoritative, including on a newly connected network.
-        UpdatePolicy.SignedRelease signed = UpdatePolicy.fetchSigned(BuildConfig.CHANNEL_URL,
+        UpdatePolicy.SignedRelease signed = UpdatePolicy.fetchSigned(BuildConfig.QA ? BuildConfig.CHANNEL_URL : channel.url(BuildConfig.CHANNEL_URL),
                 certificate(), prefs.getLong("sequence", 0), BuildConfig.QA);
         byte[] bytes = signed.manifest, signature = signed.signature;
         UpdatePolicy.Release release = signed.release;
-        applyPlaybackPolicy(bytes);
+        holdUpgrade = !BuildConfig.QA && channel.held(new JSONObject(new String(bytes,"UTF-8")));
+        Log.i(TAG,"DEVICE_CHANNEL " + channel.group + " " + channel.model + " held=" + holdUpgrade);
+        if (!holdUpgrade) applyPlaybackPolicy(bytes);
         checkFailures = 0;
         writePrivate("release.json", bytes);
         writePrivate("release.sig", signature);
@@ -347,7 +354,8 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                             catch (IOException unavailable) { Log.i(TAG, "USING_VERIFIED_OFFLINE_DOWNLOAD"); }
                             if (currentRelease != null) {
                                 for (UpdatePolicy.Item newer : currentRelease.items) {
-                                    if (!newer.pkg.equals(item.pkg) || newer.sha256.equals(item.sha256)) continue;
+                                    if (!holdUpgrade && currentRelease.sequence == release.sequence
+                                        && (!newer.pkg.equals(item.pkg) || newer.sha256.equals(item.sha256))) continue;
                                     prefs.edit().remove("ready_file").remove("ready_package")
                                         .remove("waiting_permission").remove("install_retry_after").commit();
                                     apkFile(item).delete();
@@ -558,18 +566,37 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                     status = "waiting_for_device_compatible_update"; break;
             }
         }
-        final String evaluatedStatus = status;
+        final String evaluatedStatus = holdUpgrade ? "channel_held" : status;
+        if (holdUpgrade) notices.add("此車機暫緩更新，繼續使用現有版本。");
         final String noticeText = String.join("\n\n", notices);
         PackageInfo installedYouTube = installed(UpdatePolicy.YOUTUBE);
-        PackageInfo installedMicroG = installed(UpdatePolicy.MICROG);
+        UpdatePolicy.Item service = release.items.get(0);
+        UpdatePolicy.require(UpdatePolicy.service(service.pkg), "Missing companion");
+        PackageInfo installedMicroG = installed(service.pkg);
         UpdatePolicy.Item nextUpdate = updates.isEmpty() ? null : updates.get(0);
-        if (installedMicroG != null && installedMicroG.applicationInfo != null && installedMicroG.applicationInfo.enabled) {
-            for (UpdatePolicy.Item update : updates) {
-                if (UpdatePolicy.YOUTUBE.equals(update.pkg)) nextUpdate = update;
-            }
+        boolean serviceOK = installedMicroG != null && installedMicroG.applicationInfo != null
+                && installedMicroG.applicationInfo.enabled && signedBy(installedMicroG, service.cert);
+        boolean playerBlocked = false, serviceBlocked = false;
+        for (UpdatePolicy.Item component : release.items) {
+            PackageInfo found = installed(component.pkg);
+            boolean bad = !component.compatible(Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS)
+                    || !UpdatePolicy.preservesRecovery(component.pkg, release.clientRevision)
+                    || (found != null && (!signedBy(found,component.cert) ||
+                    (found.getLongVersionCode()==component.code && !component.sha256.equals(installedDigest(found)))));
+            if (UpdatePolicy.YOUTUBE.equals(component.pkg)) playerBlocked=bad;
+            else serviceBlocked=bad;
         }
+        boolean setupOnly = installedMicroG == null && StartupSupport.companion().equals(service.pkg);
+        if (holdUpgrade && !setupOnly) nextUpdate=null;
+        if (playerBlocked && !setupOnly) nextUpdate=null;
+        if (serviceBlocked) nextUpdate=null;
+        if (nextUpdate != null && UpdatePolicy.YOUTUBE.equals(nextUpdate.pkg)
+                && DeviceChannel.serviceFirst(installedMicroG!=null, serviceOK, !serviceBlocked, updates.contains(service))) {
+            nextUpdate = updates.contains(service) ? service : null;
+        }
+        if (!serviceOK && installedMicroG != null) nextUpdate = null;
         final UpdatePolicy.Item candidate = nextUpdate;
-        final String versionText = "藍色 M  " + BuildConfig.YOUTUBE_VERSION + "   ·   "
+        final String versionText = ("gt6".equals(channel.group) ? "賓士高通通道" : "一般車機通道") + "\n藍色 M  " + BuildConfig.YOUTUBE_VERSION + "   ·   "
             + (installedYouTube == null ? "未安裝" : installedYouTube.getLongVersionCode())
             + "\nMorphe  " + BuildConfig.PATCHES_VERSION
             + "     MicroG  " + (installedMicroG == null ? "未安裝" : installedMicroG.versionName);
@@ -618,7 +645,17 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         renderCenter();
     }
 
+    private boolean allowWebViewCheck() {
+        return ready == null && !downloading && !externalInFlight && !busy && !installRequested && prefs.getInt("install_session", -1) < 0
+                && (stage == Stage.CURRENT || stage == Stage.RETRY || stage == Stage.IDLE);
+    }
+    private boolean suggestWebView() {
+        // UpdateHomeEntry already removes its view during playback.
+        return WebViewAdvice.suggest(StreamRuntime.advice(), allowWebViewCheck(), false);
+    }
+
     private String homeStatus() {
+        if (suggestWebView()) return "檢查播放";
         switch (stage) {
             case DOWNLOAD: return "下載 " + progressValue + "%";
             case VERIFY: return "正在驗證";
@@ -634,7 +671,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
         Activity a = activity();
         if (a == null) return;
         if (!(a instanceof SetupActivity)) {
-            entry.update(a, homeStatus(), stage == Stage.READY || stage == Stage.RETRY && ready != null);
+            entry.update(a, homeStatus(), stage == Stage.READY || stage == Stage.RETRY && ready != null || suggestWebView());
             return;
         }
         SetupActivity center = (SetupActivity) a;
@@ -689,13 +726,9 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                 break;
             case CURRENT:
                 title = "up_to_date".equals(prefs.getString("update_status", "")) ? "已是最新版本" : "更新檢查完成";
-                if (!center.isFirstRun() && !prefs.getBoolean("stream_js_supported", true)
-                        && "waiting_for_network_or_update".equals(prefs.getString("recovery_status", ""))) {
-                    message += "\n若長片持續停住，請檢查網路及車機支援的 WebView 更新。";
-                }
                 firstLabel = "重新檢查";
                 first = this::manualCheck;
-                if (center.isFirstRun() && installed(UpdatePolicy.MICROG) != null && !StartupSupport.hasService(a)) {
+                if (center.isFirstRun() && installed(StartupSupport.companion()) != null && !StartupSupport.hasService(a)) {
                     title = "啟用 MicroG";
                     message = "請在系統設定啟用服務，接著就能開啟藍色 M。";
                     firstLabel = "服務設定";
@@ -714,6 +747,7 @@ public final class StandaloneUpdates implements Application.ActivityLifecycleCal
                 first = this::manualCheck;
                 break;
         }
+        center.setRuntimeVisible(allowWebViewCheck());
         center.render(title, message, percent, progressBytes, progressTotal,
             stage == Stage.DOWNLOAD ? rate : 0, firstLabel, first, secondLabel, second);
     }

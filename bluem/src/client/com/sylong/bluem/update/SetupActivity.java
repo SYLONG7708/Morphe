@@ -23,7 +23,8 @@ public final class SetupActivity extends Activity {
     private boolean active, entering, firstRun, backgroundStep;
     private TextView title, detail, counter;
     private ProgressBar progress;
-    private Button primary, secondary;
+    private Button primary, secondary, runtimeAction;
+    private TextView runtimeInfo;
     private final Runnable watchInstall = new Runnable() {
         @Override public void run() {
             if (!active || isFinishing() || isDestroyed()) return;
@@ -105,11 +106,113 @@ public final class SetupActivity extends Activity {
         trailing.leftMargin = dp(10);
         actions.addView(secondary, trailing);
 
+        runtimeInfo = label("", 15, MUTED, false);
+        runtimeInfo.setLineSpacing(dp(3), 1);
+        runtimeInfo.setVisibility(View.GONE);
+        append(card, runtimeInfo, 14);
+        runtimeAction = button(false);
+        runtimeAction.setVisibility(View.GONE);
+        runtimeAction.setMinHeight(dp(50));
+        append(card, runtimeAction, 10);
+
         setContentView(scroll);
         render(firstRun ? "準備 MicroG" : "檢查藍色 M 版本",
             firstRun ? "安裝 MicroG 後就能開啟 YouTube。" : "會在背景檢查已簽署的穩定版本。",
             -1, 0, 0, 0, "", null, firstRun ? "先關閉" : "返回", this::finish);
         StandaloneUpdates.attach(this);
+    }
+
+    private boolean runtimeAllowed;
+    private int remainingChecks;
+    private final Runnable refreshRuntime = () -> showRuntime(false);
+    void setRuntimeVisible(boolean allowed) {
+        runtimeAllowed = allowed && !firstRun && !backgroundStep;
+        remainingChecks = 12;
+        showRuntime(false);
+    }
+    private void showRuntime(boolean tapped) {
+        main.removeCallbacks(refreshRuntime);
+        if (runtimeInfo == null) return;
+        runtimeInfo.setVisibility(View.GONE);
+        runtimeAction.setVisibility(View.GONE);
+        if (!runtimeAllowed || !active || isFinishing() || isDestroyed()) return;
+        WebViewAdvice.State state = StreamRuntime.advice();
+        if (state == WebViewAdvice.State.CHECKING && remainingChecks-- > 0) {
+            main.postDelayed(refreshRuntime, 900);
+        }
+        String note;
+        String action = null;
+        android.content.pm.PackageInfo info;
+        try { info = android.webkit.WebView.getCurrentWebViewPackage(); }
+        catch (RuntimeException | LinkageError missing) { info = null; }
+        if (info == null || info.packageName == null) {
+            note = "找不到可用的 WebView。請在車機系統設定檢查，或洽車機原廠。";
+        } else {
+            String pkg = info.packageName;
+            String current = pkg + "/" + info.getLongVersionCode();
+            String name = "WebView " + (info.versionName == null ? "" : info.versionName) + "　";
+            String tested = StreamRuntime.inspectedId();
+            boolean playing = PlaybackRecovery.isPlaybackActive();
+            WebViewAdvice.Route route = WebViewAdvice.route(state, runtimeAllowed, playing,
+                tested, current, pkg);
+            if (tested.isEmpty()) note = name + "尚未確認支援程度，請重新開啟藍色 M。";
+            else if (!tested.equals(current)) note = name + "已變更，請重新開啟藍色 M 再檢查。";
+            else if (state == WebViewAdvice.State.READY) note = name + "已支援長片所需的指令碼功能。";
+            else if (state == WebViewAdvice.State.CHECKING) note = name + "正在檢查播放支援。";
+            else if (state != WebViewAdvice.State.LIMITED) note = name + "這次未能完成檢查，下次開啟時再試。";
+            else if (playing) note = name + "請先停止播放，再回來檢查更新。";
+            else if (route == WebViewAdvice.Route.PLAY) {
+                note = name + "播放支援受限。請在商店按「更新」，可在右上角啟用自動更新。更新後請重新開啟藍色 M。";
+                action = "到 Google Play 檢查更新";
+            } else if (route == WebViewAdvice.Route.SYSTEM) {
+                note = name + "請透過車機原廠更新目前的 WebView，請勿自行更換提供者。";
+                action = "檢視系統元件";
+            } else note = name + "請重新開啟藍色 M 確認播放支援。";
+            if (tapped && route != WebViewAdvice.Route.NONE && !PlaybackRecovery.isPlaybackActive()) {
+                if (route == WebViewAdvice.Route.PLAY) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://play.google.com/store/apps/details?id=" + pkg))
+                            .setPackage("com.android.vending"));
+                        return;
+                    } catch (RuntimeException unavailable) {
+                        // No Play Store. Never download a replacement provider from a mirror or a browser.
+                        runtimeInfo.setText(name + "Google Play 無法開啟。請透過車機原廠更新。");
+                        runtimeInfo.setVisibility(View.VISIBLE);
+                        runtimeAction.setText("檢視系統元件");
+                        runtimeAction.setOnClickListener(v -> showProviderDetails(pkg, current));
+                        runtimeAction.setVisibility(View.VISIBLE);
+                        return;
+                    }
+                }
+                showProviderDetails(pkg, current);
+                return;
+            }
+        }
+        runtimeInfo.setText(note);
+        runtimeInfo.setVisibility(View.VISIBLE);
+        if (action != null) {
+            runtimeAction.setText(action);
+            runtimeAction.setOnClickListener(v -> showRuntime(true));
+            runtimeAction.setVisibility(View.VISIBLE);
+        }
+    }
+    private void showProviderDetails(String pkg, String expected) {
+        if (!active || !runtimeAllowed || isFinishing() || isDestroyed()) return;
+        try {
+            android.content.pm.PackageInfo info = android.webkit.WebView.getCurrentWebViewPackage();
+            if (info == null || !expected.equals(info.packageName + "/" + info.getLongVersionCode())
+                    || WebViewAdvice.route(StreamRuntime.advice(), runtimeAllowed,
+                        PlaybackRecovery.isPlaybackActive(), StreamRuntime.inspectedId(), expected, pkg)
+                       == WebViewAdvice.Route.NONE) {
+                showRuntime(false); return;
+            }
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package", pkg, null)).setPackage("com.android.settings"));
+        } catch (RuntimeException | LinkageError unavailable) {
+            runtimeInfo.setText("此車機無法開啟元件資訊，請洽原廠檢查 WebView。");
+        }
+        runtimeInfo.setVisibility(View.VISIBLE);
     }
 
     boolean isFirstRun() { return firstRun; }
@@ -187,7 +290,7 @@ public final class SetupActivity extends Activity {
         if (firstRun) main.post(watchInstall);
     }
     @Override public void onPause() {
-        active = false; main.removeCallbacks(watchInstall); super.onPause();
+        active = false; main.removeCallbacks(refreshRuntime); main.removeCallbacks(watchInstall); super.onPause();
     }
     private void openWhenReady() {
         // PackageManager can expose the APK before PackageInstaller has completed its transaction.
@@ -195,7 +298,7 @@ public final class SetupActivity extends Activity {
         if (!firstRun || entering || !StartupSupport.hasService(this)) return;
         PowerManager power = getSystemService(PowerManager.class);
         boolean needsPermission = false;
-        try { needsPermission = power != null && !power.isIgnoringBatteryOptimizations(UpdatePolicy.MICROG); }
+        try { needsPermission = power != null && !power.isIgnoringBatteryOptimizations(StartupSupport.companion()); }
         catch (RuntimeException unsupported) { android.util.Log.i("BlueMUpdates", "POWER_SETTINGS_UNAVAILABLE"); }
         if (needsPermission) {
             if (!backgroundStep) {

@@ -192,7 +192,7 @@ def download_asset(value):
 def fingerprint(selection, assets):
     source = hashlib.sha256()
     files = list((ROOT/'src').rglob('*.java')) + [ROOT/name for name in
-        ['build.py', 'cloud.py', 'publish.py', 'verify_apk.py', 'profile_contract.py', 'recommended_policy.py', 'tool-lock.json']]
+        ['build.py', 'cloud.py', 'publish.py', 'verify_apk.py', 'profile_contract.py', 'recommended_policy.py', 'tool-lock.json', 'rollout.json']]
     for path in sorted(files):
         source.update(path.relative_to(ROOT).as_posix().encode())
         source.update(path.read_bytes().replace(b'\r\n', b'\n'))
@@ -213,7 +213,7 @@ def next_code(current):
 def current_channel():
     # The raw CDN can lag a completed publish. Use the same main-branch
     # contents API as the final compare-and-swap instead of guessing a code.
-    path = 'channels/blue-m-stable.json'
+    path = 'channels/blue-m-current.json' if (ROOT.parent/'channels/blue-m-current.json').is_file() else 'channels/blue-m-stable.json'
     entry = json.loads(fetch(f'https://api.github.com/repos/{REPO}/contents/{path}?ref=main'))
     if entry.get('path') != path or entry.get('encoding') != 'base64':
         raise ValueError('Invalid stable channel response')

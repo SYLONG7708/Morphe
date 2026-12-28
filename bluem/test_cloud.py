@@ -120,7 +120,7 @@ class ReleaseResolutionTest(unittest.TestCase):
 
 class CloudPolicyTest(unittest.TestCase):
     def test_probe_reads_published_main_even_when_raw_cdn_is_stale(self):
-        path = 'channels/blue-m-stable.json'
+        path = 'channels/blue-m-current.json' if (cloud.ROOT.parent/'channels/blue-m-current.json').is_file() else 'channels/blue-m-stable.json'
         def response(code):
             channel = {'channel':'blue-m-stable', 'schema':1, 'sequence':2026100945,
                        'packages':[{'package':'app.morphe.android.youtube','version_code':code}]}

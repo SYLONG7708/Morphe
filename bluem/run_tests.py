@@ -18,6 +18,10 @@ def main():
                    ROOT/'src/client/com/sylong/bluem/update/RecoveryPolicy.java',
                    ROOT/'src/client/com/sylong/bluem/update/PlaybackSignals.java',
                    ROOT/'src/client/com/sylong/bluem/update/ClientPolicy.java',
+                   ROOT/'src/client/com/sylong/bluem/update/WebViewAdvice.java',
+                   ROOT/'src/client/com/sylong/bluem/update/DeviceChannel.java',
+                   ROOT/'src/tests/DeviceChannelTest.java',
+                   ROOT/'src/tests/WebViewAdviceTest.java',
                    ROOT/'src/tests/ClientPolicyTest.java',
                    ROOT/'src/tests/UpdateTlsTest.java',
                    ROOT/'src/tests/TlsCompatibilityTest.java',
@@ -29,6 +33,8 @@ def main():
         build.run([build.jtool('java'), '-cp', str(out)+os.pathsep+str(jar), 'ApkTransferTest'], log)
         build.run([build.jtool('java'), '-cp', out, 'RecoveryPolicyTest'], log)
         build.run([build.jtool('java'), '-cp', out, 'PlaybackSignalsTest'], log)
+        build.run([build.jtool('java'), '-cp', str(out)+os.pathsep+str(jar), 'DeviceChannelTest'], log)
+        build.run([build.jtool('java'), '-cp', out, 'WebViewAdviceTest'], log)
         build.run([build.jtool('java'), '-cp', out, 'ClientPolicyTest'], log)
         build.run([build.jtool('java'), '-cp', str(out)+os.pathsep+str(jar), 'UpdateTlsTest'], log)
         build.run([build.jtool('java'), '-cp', str(out)+os.pathsep+str(jar), 'TlsCompatibilityTest'], log)

@@ -14,6 +14,8 @@ public final class UpdatePolicy {
     public static final String YOUTUBE = "app.morphe.android.youtube";
     public static final String MICROG = "app.revanced.android.gms";
     public static final String YOUTUBE_CERT = "7cee829c140e3ba32767e541e98d99a87214b80c7b3095692549131a2d6ebf02";
+    public static final String MODERN = "app.morphe.android.gms";
+    public static boolean service(String name) { return MICROG.equals(name) || MODERN.equals(name); }
     public static final String MICROG_CERT = "0b6c9515afb195fac59601696ba0a7907a0b217ccf720b43148427ccf64343e7";
     public static final String CHANNEL = "blue-m-stable";
     public static final int MAX_MANIFEST = 131072;
@@ -21,7 +23,7 @@ public final class UpdatePolicy {
     public static final String POLICY = "morphe-recommended-stable";
     public static final int MIN_RECOVERY_REVISION = 17;
     public static boolean preservesRecovery(String pkg, int revision) {
-        return MICROG.equals(pkg) || (YOUTUBE.equals(pkg) && revision >= MIN_RECOVERY_REVISION);
+        return service(pkg) || (YOUTUBE.equals(pkg) && revision >= MIN_RECOVERY_REVISION);
     }
 
     /** Called only for a verified Blue M update, on the existing download worker. */
@@ -184,7 +186,7 @@ public final class UpdatePolicy {
             pkg = j.getString("package");
             cert = j.getString("signer_sha256");
             require((YOUTUBE.equals(pkg) && YOUTUBE_CERT.equals(cert)) ||
-                (MICROG.equals(pkg) && MICROG_CERT.equals(cert)), "Untrusted package or signer");
+                (service(pkg) && MICROG_CERT.equals(cert)), "Untrusted package or signer");
             label = YOUTUBE.equals(pkg) ? "藍色 M" : "MicroG";
             code = j.getLong("version_code");
             require(code > 0 && code <= Integer.MAX_VALUE, "Bad version code");
@@ -255,7 +257,7 @@ public final class UpdatePolicy {
         return verifyBundle(bundle, cert, minimum, qa);
     }
     public static boolean separateInstaller(String target, boolean companionPresent) {
-        return YOUTUBE.equals(target) || (MICROG.equals(target) && companionPresent);
+        return YOUTUBE.equals(target) || (service(target) && companionPresent);
     }
     public static Release verify(byte[] bytes, byte[] signature, byte[] certificate, long minimumSequence, boolean qa) throws Exception {
         require(bytes.length > 0 && bytes.length <= MAX_MANIFEST, "Manifest size");
@@ -286,7 +288,8 @@ public final class UpdatePolicy {
             items.add(item);
         }
         // The companion is the first candidate on a fresh installation.
-        items.sort((a, b) -> MICROG.equals(a.pkg) ? -1 : 1);
+        require(names.contains(YOUTUBE) && names.size() == 2, "Expected one player and one companion");
+        items.sort((a, b) -> service(a.pkg) ? -1 : 1);
         JSONObject client = root.optJSONObject("client");
         int revision = client != null && client.opt("revision") instanceof Number ? client.optInt("revision", 0) : 0;
         require(revision >= 0 && revision <= 10000, "Invalid recovery revision");

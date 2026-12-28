@@ -94,7 +94,7 @@ public final class PatchApk {
         setup.getOrCreateAndroidAttribute("exported", android.R.attr.exported).setValueAsBoolean(false);
         // Keep the center above the player. Only the system installer owns a separate task.
         ResXmlElement visibility = manifest.newElement("queries");
-        for (String installer : List.of("com.android.packageinstaller", "com.google.android.packageinstaller")) {
+        for (String installer : List.of("com.android.packageinstaller", "com.google.android.packageinstaller", "app.morphe.android.gms", "app.revanced.android.gms", "com.android.vending")) {
             visibility.newElement("package").getOrCreateAndroidAttribute("name", android.R.attr.name)
                     .setDataAsString(installer);
         }

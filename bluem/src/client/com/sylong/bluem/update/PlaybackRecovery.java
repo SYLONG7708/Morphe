@@ -97,8 +97,14 @@ public final class PlaybackRecovery {
         SharedPreferences.Editor state = prefs.edit().putBoolean("stream_js_supported", jsSupported)
             .putString("compatible_clients", String.join(",", order()));
         if (!reuse) {
-            state.remove("healthy_client").remove("healthy_client_long");
-            if ("healthy".equals(prefs.getString("recovery_status", ""))) state.remove("recovery_status");
+            String proven = prefs.getString("healthy_client_long", "");
+            boolean confirmed = "healthy".equals(prefs.getString("recovery_status", ""));
+            if (!ClientPolicy.retainConfirmed(prefs.contains("stream_js_supported"), proven, confirmed,
+                    order(), jsClients, prefs.getLong("client_failed_until_" + proven, 0),
+                    System.currentTimeMillis())) {
+                state.remove("healthy_client").remove("healthy_client_long");
+                if (confirmed) state.remove("recovery_status");
+            } else Log.i(TAG, "RETAIN_CONFIRMED_COMPATIBLE_CLIENT");
             observedClient = "";
             observedSince = healthySince = 0;
             Log.i(TAG, "PLAYBACK_CAPABILITY_RECHECK");
@@ -256,6 +262,12 @@ public final class PlaybackRecovery {
         int id = a.getResources().getIdentifier(name, "id", app.getPackageName());
         return id == 0 ? null : a.findViewById(id);
     }
+    private static boolean localSession() {
+        try {
+            MediaController.PlaybackInfo info = mediaController == null ? null : mediaController.getPlaybackInfo();
+            return info != null && info.getPlaybackType() == MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL;
+        } catch (RuntimeException unavailable) { return false; }
+    }
     private static PlaybackState mediaState(Activity a, long now) {
         try {
             if (a != null && a.getMediaController() != null) mediaController = a.getMediaController();
@@ -386,6 +398,12 @@ public final class PlaybackRecovery {
             else position = PlaybackSignals.resumePosition(position, id.equals(currentVideo) ? lastGoodPosition : 0, error);
         }
         boolean progressing = PlaybackSignals.progressing(previousPosition, position);
+        boolean focusedWatch = regular && a != null && !a.isFinishing() && !a.isDestroyed()
+                && a.hasWindowFocus() && id.matches("[A-Za-z0-9_-]{11}")
+                && ("WATCH_WHILE_MAXIMIZED".equals(type) || "WATCH_WHILE_FULLSCREEN".equals(type));
+        boolean connecting = !spinner && mediaCode == PlaybackState.STATE_CONNECTING
+                && PlaybackSignals.localConnecting(focusedWatch, localSession(), state, mediaCode,
+                    progressing, paused, blocked || error);
         if (StreamRuntime.pending() && PlaybackSignals.safeRuntimeChange(
                 a != null && !a.isFinishing() && !a.isDestroyed() && a.hasWindowFocus(),
                 type, state, mediaCode, activePlayback || now < activeUntil || spinner || error || blocked, progressing)
@@ -437,7 +455,8 @@ public final class PlaybackRecovery {
         boolean connected = online(app) && !(BuildConfig.QA && qaOffline);
         String reason = !connected ? "network_unavailable" : blocked ? failure.name().toLowerCase(Locale.ROOT)
             : failure == PlaybackSignals.Failure.NETWORK ? "server_or_network_error"
-            : error ? "player_error" : spinner ? "buffering" : silentStall ? "progress_stopped" : "none";
+            : error ? "player_error" : connecting ? "local_connecting"
+            : spinner ? "buffering" : silentStall ? "progress_stopped" : "none";
         if (!reason.equals(lastFailure)) {
             lastFailure = reason;
             prefs.edit().putString("last_playback_condition", reason).apply();
@@ -451,7 +470,7 @@ public final class PlaybackRecovery {
                 + " activity=" + (a == null ? "none" : a.getClass().getSimpleName()) + " active=" + activePlayback + " fault=" + qaStall);
         }
         RecoveryPolicy.Action action = policy.sample(now, id, qaStall ? 15000 : position, eligible, connected, paused,
-            spinner || qaStall || silentStall, error, timeout());
+            spinner || qaStall || silentStall, error, timeout(), connecting);
         if (action == RecoveryPolicy.Action.NONE) return;
         if (action == RecoveryPolicy.Action.EXHAUSTED) {
             prefs.edit().putString("recovery_status", "waiting_for_network_or_update").apply();
@@ -463,10 +482,24 @@ public final class PlaybackRecovery {
         String next = chosen;
         if (action == RecoveryPolicy.Action.REFRESH) tried.clear();
         else {
-            prefs.edit().putLong("client_failed_until_" + chosen, System.currentTimeMillis() + 600000).apply();
-            tried.add(chosen); next = null;
-            for (String option : order()) if (!tried.contains(option)) { next = option; break; }
-            if (next == null) return;
+            long wallNow = System.currentTimeMillis();
+            Map<String, Long> blockedUntil = new HashMap<>();
+            for (String option : order())
+                blockedUntil.put(option, prefs.getLong("client_failed_until_" + option, 0));
+            String alternate = ClientPolicy.nextAvailable(order(), tried, blockedUntil, wallNow, chosen);
+            if (alternate != null) {
+                prefs.edit().putLong("client_failed_until_" + chosen, wallNow + 600000).apply();
+                tried.add(chosen);
+                next = alternate;
+            } else {
+                // No extra attempt. This is the slot the policy has already counted.
+                if (!order().contains(chosen)) {
+                    Log.w(TAG, "NO_COMPATIBLE_PLAYBACK_SOURCE");
+                    return;
+                }
+                action = RecoveryPolicy.Action.REFRESH;
+                Log.i(TAG, "BOUNDED_REFRESH_NO_ALTERNATE");
+            }
         }
         applyClient(next);
         if (qaStall) qaForceStall = false;

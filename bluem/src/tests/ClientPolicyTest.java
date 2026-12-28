@@ -37,6 +37,20 @@ public final class ClientPolicyTest {
         available.remove("VISIONOS_1_02");
         check(ClientPolicy.compatible(legacy, available, js, false).equals(Arrays.asList("ANDROID_CREATOR")), "removed upstream enums are never selected");
         check(!ClientPolicy.compatible(Arrays.asList("UNTRUSTED", "TV_SABR", "TV_SABR"), available, js, true).contains("UNTRUSTED"), "untrusted client rejected");
+        check(ClientPolicy.retainConfirmed(true, "ANDROID_CREATOR", true, modern, js, 99, 100),
+            "retain proven non-JS history when a capability changes");
+        check(!ClientPolicy.retainConfirmed(false, "ANDROID_CREATOR", true, modern, js, 0, 1), "no unknown history");
+        check(!ClientPolicy.retainConfirmed(true, "ANDROID_CREATOR", false, modern, js, 0, 1), "no failed history");
+        check(!ClientPolicy.retainConfirmed(true, "ANDROID_CREATOR", true, modern, js, 2, 1), "no cooling choice");
+        check(!ClientPolicy.retainConfirmed(true, "TV_SABR", true, modern, js, 0, 1), "retest JS-dependent choice");
+        check(!ClientPolicy.retainConfirmed(true, "unknown", true, modern, js, 0, 1), "unavailable source not retained");
+        Set<String> tried = new HashSet<>();
+        check("TV_SIMPLY".equals(ClientPolicy.nextAvailable(modern, tried, failures, 10, "TV_SABR")), "skip cooling source");
+        check("ANDROID_CREATOR".equals(ClientPolicy.nextAvailable(modern, tried, failures, 101, "TV_SABR")), "expired cooldown");
+        tried.add("ANDROID_CREATOR");
+        check(ClientPolicy.nextAvailable(old, tried, failures, 101, "VISIONOS_1_02")==null, "no alternate after an actual switch");
+        check(ClientPolicy.nextAvailable(Collections.singletonList("ANDROID_CREATOR"), tried, failures, 101, "ANDROID_CREATOR")==null,
+            "single-source retry keeps the existing recovery budget");
         System.out.println("ClientPolicyTest: " + checks + " checks PASS");
     }
 }

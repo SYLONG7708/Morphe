@@ -55,6 +55,18 @@ public final class PlaybackSignalsTest {
         check(!PlaybackSignals.safeRuntimeChange(true,"NONE","null",2,false,false),"do not interrupt a paused session");
         check(!PlaybackSignals.safeRuntimeChange(true,"NONE","null",-1,true,false),"grace period respected");
         check(!PlaybackSignals.safeRuntimeChange(true,"NONE","null",-1,false,true),"advancing playhead beats stale home UI");
+        for (String state : new String[]{"NEW","PLAYING","null"}) {
+            check(PlaybackSignals.localConnecting(true,true,state,8,false,false,false), "local connection " + state);
+            check(!PlaybackSignals.localConnecting(false,true,state,8,false,false,false), "background, feed or Shorts");
+            check(!PlaybackSignals.localConnecting(true,false,state,8,false,false,false), "cast or unknown route");
+            check(!PlaybackSignals.localConnecting(true,true,state,8,true,false,false), "progress");
+            check(!PlaybackSignals.localConnecting(true,true,state,8,false,true,false), "manual pause");
+            check(!PlaybackSignals.localConnecting(true,true,state,8,false,false,true), "blocked content");
+        }
+        for (int code : new int[]{-1,0,1,2,3,4,5,6,7,9,10,11})
+            check(!PlaybackSignals.localConnecting(true,true,"NEW",code,false,false,false), "no inferred connection " + code);
+        for (String state : new String[]{"PAUSED","ENDED","RECOVERABLE_ERROR","UNRECOVERABLE_ERROR","BUFFERING","unknown"})
+            check(!PlaybackSignals.localConnecting(true,true,state,8,false,false,false), "noneligible state " + state);
         System.out.println("PlaybackSignalsTest: " + checks + " lifecycle/error/media/position/update-idle regressions PASS");
     }
 }

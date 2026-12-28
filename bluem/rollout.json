@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "general": {
+    "paused": false,
+    "hold_models": [],
+    "delay_minutes": 0
+  },
+  "gt6": {
+    "paused": false,
+    "hold_models": [],
+    "delay_minutes": 10
+  }
+}
