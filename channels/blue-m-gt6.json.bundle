@@ -1,9 +1,9 @@
-WO4e1khUEu8Ohku+ai9+N/ydsaJt3Igj3E3UJubvv131Jiplayh+OFUsSFNSTyEALyabwTthQbNymsF6e9rNVOz7qdoNPBo0Kgag2Rogydb6NzYPLpggWLV+w0WsrUZjXm1azLmbM+al63vudIoXih3g145PkXtil2W8ydxKL9fMehmH/TXvcJaA94MlXhYrpVHSxzYFTSvzGdjuIjLTmMB/PZVYgCgab8CshNB6VpkDWNWN6nvLhynfugNKD+GDwcMTtfZ8B6fAVfbLpdCfq40cFLUBGr+FbxmidOER0RTkP9uErn4X/0IZzx/zloT2fJS1fo0mWJLhTUy7neE/24cp3nKarQgAP6tQVIqVXZHY8tDpMP0nuQ6jY8V0/gxJ9+4/28FG5bXPIydOMM84jOLhoVs8wroCLU0a6/d9jT9tqEj6kLU/wr21jevVDiyH7OrMqTBxV2ltef1ebt3ofIamO/qUYlmIKllm02d9sQa6vfQI9ElUX5bLZR3+5ZKy0+q7TSoICPTWyljsDEvy9TW9hBMW1/uUyUyVfaIHzXm5X3BwQfSFmP9tLC0PHE4+wfKlHLRh76KdLyCKbYp3a/ObN6Pzp22DSw/uoJgEwsnRpeyin0FNDMv9GYG4kQ8a6O+IhgbzOuFsEyJ6MSs1mIAdQpbt1az8zBLXZ90e0Ks=
+OpbfOj0qyRnBZ/hclnah8vfLRewOuWx6xGMLW6T1/H/fjWG9mKltt9r6YooelHmjigZ9PDx3HKQicoTSIa3ssX+M50hLDY1VFXW2gu7jiFGl9C94daX5QQUtEweT6rzzYGSfEMiPrldoCzo0TH0qt4yD0vMWWwPkU53h2ryOJSZqWdL1FKQA1Aqi7UVPimEBnjYnOhEhKP4nA8QMVTHX9GiVlSOYcenR0usooGFhUgmbRnkiBDb3IxiEpHMwHtXwO1zOKj81LT24zeGCvuRcEhYCiEzgJEwZEBUNvi+jlvy0tjETFdgXtsuzz3XDyWjhLU5G+jy+5T188FnBC3Cudt1TAAiim4IGc0/wnSZC1/5mOcUggEAuyoQbyEEfZIvNyFWa0rbiTOO/nNIJoqYdOvATOyhCi3do7O5QCQpTmxBpxaI++E+FsjLAYmLO0v0cr9xqz8aHwbnK9tt16k7MOUpOawCE0IMx9TllAAR9DBs0NyTAWLKB6pI2EVvlH/HTIUoO1xnIHzkZzHAiSoQg5bdxQtiYPoR90MBXY+xrT+wnyI5vwO620Pp6JJxrbg3xs4Rwi8GWBCwSxfjtf7hVmCaFBmANDlgHyNs5Z2zJno49xx00TJdTs3MNWLIZ4YGNFo1AtZeDMIyG76K0HaLapuplsJZDI4H0buVsA/5XMlI=
 {
   "schema": 1,
   "channel": "blue-m-stable",
-  "sequence": 2026100951,
-  "published_at": "2026-12-28T07:27:09.453464+00:00",
+  "sequence": 2026100952,
+  "published_at": "2026-12-28T07:38:41.972320+00:00",
   "upstream": {
     "policy": "morphe-recommended-stable",
     "patches_version": "2.8.0",
@@ -16,10 +16,10 @@ WO4e1khUEu8Ohku+ai9+N/ydsaJt3Igj3E3UJubvv131Jiplayh+OFUsSFNSTyEALyabwTthQbNymsF6
   "packages": [
     {
       "package": "app.morphe.android.youtube",
-      "version_code": 2026100951,
+      "version_code": 2026100952,
       "version_name": "21.23.492",
-      "size": 212512030,
-      "sha256": "aace8f052b1756f0d8598e396666dabe09b01e70e0611ac83e564181bcb0614d",
+      "size": 212516126,
+      "sha256": "4027dbb50be03200eeb8cb7cab688af806ad2f9423e18aee3268baded3bbc405",
       "abis": [
         "arm64-v8a",
         "armeabi-v7a",
@@ -28,7 +28,7 @@ WO4e1khUEu8Ohku+ai9+N/ydsaJt3Igj3E3UJubvv131Jiplayh+OFUsSFNSTyEALyabwTthQbNymsF6
       ],
       "min_sdk": 28,
       "signer_sha256": "7cee829c140e3ba32767e541e98d99a87214b80c7b3095692549131a2d6ebf02",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100951/BlueM-21.23.492-2026100951.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100952/BlueM-21.23.492-2026100952.apk"
     },
     {
       "package": "app.morphe.android.gms",
@@ -44,7 +44,7 @@ WO4e1khUEu8Ohku+ai9+N/ydsaJt3Igj3E3UJubvv131Jiplayh+OFUsSFNSTyEALyabwTthQbNymsF6
       ],
       "min_sdk": 21,
       "signer_sha256": "0b6c9515afb195fac59601696ba0a7907a0b217ccf720b43148427ccf64343e7",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100951/MicroG-8.0.1.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100952/MicroG-8.0.1.apk"
     }
   ],
   "client": {
@@ -53,10 +53,10 @@ WO4e1khUEu8Ohku+ai9+N/ydsaJt3Igj3E3UJubvv131Jiplayh+OFUsSFNSTyEALyabwTthQbNymsF6
       "dex": 13,
       "classes": 18934,
       "hot_methods": 38378,
-      "sha256": "45cc36e88b05944a20e948de085bb5fa9c503345c592061723a4b86dd56ff2a9"
+      "sha256": "7f91113652f923fa01596a497824b283c4ce94267d4533650b63cd5ab3d33b71"
     },
-    "fingerprint": "afd0749d9118df47d0200494a0f617ace756aef20a1233946595b97b23a8e46e",
-    "source_commit": "94725a56c09e35cd168d35283e3c1af5f90b25ad"
+    "fingerprint": "17534b85dc7b1b089e1a0f5a0bceea2e6c716ef874bbba7c8498657ce0f26a6f",
+    "source_commit": "f445b023776bd2f7c1cf4cfc8a9d789d136940e0"
   },
   "playback": {
     "schema": 1,
@@ -72,6 +72,6 @@ WO4e1khUEu8Ohku+ai9+N/ydsaJt3Igj3E3UJubvv131Jiplayh+OFUsSFNSTyEALyabwTthQbNymsF6
     "group": "gt6",
     "paused": false,
     "hold_models": [],
-    "not_before_ms": 1798443429453
+    "not_before_ms": 1798444121972
   }
 }
