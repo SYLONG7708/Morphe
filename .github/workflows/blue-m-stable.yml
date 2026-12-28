@@ -7,8 +7,10 @@ on:
         description: 'Build and verify unsigned APKs without publishing'
         type: boolean
         default: false
+  repository_dispatch:
+    types: [bluem-stable-upstream]
   schedule:
-    - cron: '41 1,7,13,19 * * *'
+    - cron: '3-58/5 * * * *'
   push:
     branches: [main]
     paths:
