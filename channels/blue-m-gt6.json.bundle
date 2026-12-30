@@ -1,9 +1,9 @@
-OpbfOj0qyRnBZ/hclnah8vfLRewOuWx6xGMLW6T1/H/fjWG9mKltt9r6YooelHmjigZ9PDx3HKQicoTSIa3ssX+M50hLDY1VFXW2gu7jiFGl9C94daX5QQUtEweT6rzzYGSfEMiPrldoCzo0TH0qt4yD0vMWWwPkU53h2ryOJSZqWdL1FKQA1Aqi7UVPimEBnjYnOhEhKP4nA8QMVTHX9GiVlSOYcenR0usooGFhUgmbRnkiBDb3IxiEpHMwHtXwO1zOKj81LT24zeGCvuRcEhYCiEzgJEwZEBUNvi+jlvy0tjETFdgXtsuzz3XDyWjhLU5G+jy+5T188FnBC3Cudt1TAAiim4IGc0/wnSZC1/5mOcUggEAuyoQbyEEfZIvNyFWa0rbiTOO/nNIJoqYdOvATOyhCi3do7O5QCQpTmxBpxaI++E+FsjLAYmLO0v0cr9xqz8aHwbnK9tt16k7MOUpOawCE0IMx9TllAAR9DBs0NyTAWLKB6pI2EVvlH/HTIUoO1xnIHzkZzHAiSoQg5bdxQtiYPoR90MBXY+xrT+wnyI5vwO620Pp6JJxrbg3xs4Rwi8GWBCwSxfjtf7hVmCaFBmANDlgHyNs5Z2zJno49xx00TJdTs3MNWLIZ4YGNFo1AtZeDMIyG76K0HaLapuplsJZDI4H0buVsA/5XMlI=
+LfKHHb+VEJ9vFlqP4QTzokroiw8svFt4ByZoHBQnce1xAyqgeLQQzDaDQmbPuH0/i+MWiYA5pjkS8Ic6vaaNUGMcrtnQh7Xj2XFt0wF0T2mQb3GxYa5mzJRxt8poq6EbWcmGv/w7Auv0N/NL7jOeGaThQ98siS+Ihdgik9u9T8EvY/e+zO6zPzX96R+w7Eqxp7eiVXJqnVPB8we4N9AAUlmLwM/HD3mbmNlrDmDhp/YeHYevczP39HuzezEi5seN8BOvpZPs+00Efj4DiRz9y9ubUIyIbUlyknPm5K/NnPVympoJaslTty/5FX7GiubUYTrrkWuCovBETgQvjExR4XIopZLIk3sqxJrGMS5fOjcyd0dkp7tzU/1dRAwUGZfPR98jMaqrhqeHIDdZ4/z0QPFKrQiHo/D9pAxb0VMVkrnenarIuMmXFDMOGtExtu5yaASeOTuN1lSjyCFGAcQaRpRtEQFWgRsIl89QIAGmnjzZ4cjz0CziOW1L2JzODHLujIFTwuFafv8hNoc2sViQw38VshiUwOgR2wllOpV1a1KYUzUwpyR4WqzGejWEzAIh6W6wcCCtKmKy/RtaNq3+xc5T1w+0rcSyJKB/5Oph8kMAYLRx4EJhkOA2Kwbx9aRh2wLJGfZnQ2SHd6zbAUdeshSCm49FAMdB2SobPshvECQ=
 {
   "schema": 1,
   "channel": "blue-m-stable",
-  "sequence": 2026100952,
-  "published_at": "2026-12-28T07:38:41.972320+00:00",
+  "sequence": 2026100953,
+  "published_at": "2026-12-30T10:26:21.278951+00:00",
   "upstream": {
     "policy": "morphe-recommended-stable",
     "patches_version": "2.8.0",
@@ -16,10 +16,10 @@ OpbfOj0qyRnBZ/hclnah8vfLRewOuWx6xGMLW6T1/H/fjWG9mKltt9r6YooelHmjigZ9PDx3HKQicoTS
   "packages": [
     {
       "package": "app.morphe.android.youtube",
-      "version_code": 2026100952,
+      "version_code": 2026100953,
       "version_name": "21.23.492",
       "size": 212516126,
-      "sha256": "4027dbb50be03200eeb8cb7cab688af806ad2f9423e18aee3268baded3bbc405",
+      "sha256": "a53512a6d222983d56046423fab105c1fd3b8a6334bc62abef8caa35ce2f2158",
       "abis": [
         "arm64-v8a",
         "armeabi-v7a",
@@ -28,14 +28,14 @@ OpbfOj0qyRnBZ/hclnah8vfLRewOuWx6xGMLW6T1/H/fjWG9mKltt9r6YooelHmjigZ9PDx3HKQicoTS
       ],
       "min_sdk": 28,
       "signer_sha256": "7cee829c140e3ba32767e541e98d99a87214b80c7b3095692549131a2d6ebf02",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100952/BlueM-21.23.492-2026100952.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100953/BlueM-21.23.492-2026100953.apk"
     },
     {
       "package": "app.morphe.android.gms",
-      "version_code": 255070354,
-      "version_name": "8.0.1",
-      "size": 117881389,
-      "sha256": "23eaef180f0c7ac0cc8ea2a9ad8fbeb9ff354422947c7ad591ce54f473020e4f",
+      "version_code": 255070366,
+      "version_name": "8.0.2",
+      "size": 118008365,
+      "sha256": "7b5820ca8748a771cb231b2a2d1fa6c8682886a648b72ccc91267155223fd0e0",
       "abis": [
         "arm64-v8a",
         "armeabi-v7a",
@@ -44,7 +44,7 @@ OpbfOj0qyRnBZ/hclnah8vfLRewOuWx6xGMLW6T1/H/fjWG9mKltt9r6YooelHmjigZ9PDx3HKQicoTS
       ],
       "min_sdk": 21,
       "signer_sha256": "0b6c9515afb195fac59601696ba0a7907a0b217ccf720b43148427ccf64343e7",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100952/MicroG-8.0.1.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100953/MicroG-8.0.2.apk"
     }
   ],
   "client": {
@@ -55,8 +55,8 @@ OpbfOj0qyRnBZ/hclnah8vfLRewOuWx6xGMLW6T1/H/fjWG9mKltt9r6YooelHmjigZ9PDx3HKQicoTS
       "hot_methods": 38378,
       "sha256": "7f91113652f923fa01596a497824b283c4ce94267d4533650b63cd5ab3d33b71"
     },
-    "fingerprint": "17534b85dc7b1b089e1a0f5a0bceea2e6c716ef874bbba7c8498657ce0f26a6f",
-    "source_commit": "f445b023776bd2f7c1cf4cfc8a9d789d136940e0"
+    "fingerprint": "113350aac2f95b8630b0b2cb9dcfbd6bad8bd70f41f6af032e56abaf5d21ecdd",
+    "source_commit": "89615cfa659fd36670f960b204379d08c0075079"
   },
   "playback": {
     "schema": 1,
@@ -72,6 +72,6 @@ OpbfOj0qyRnBZ/hclnah8vfLRewOuWx6xGMLW6T1/H/fjWG9mKltt9r6YooelHmjigZ9PDx3HKQicoTS
     "group": "gt6",
     "paused": false,
     "hold_models": [],
-    "not_before_ms": 1798444121972
+    "not_before_ms": 1798626981278
   }
 }
