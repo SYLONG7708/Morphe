@@ -164,6 +164,9 @@ class PatchBundleRepositoryTest {
     private suspend fun addSource(name: String): Int {
         val uid = repository.createRemotes(listOf(publish(name))).single()
         awaitInstalled(uid, "1.0.0")
+        // Progress can show completion before the updater clears the initial install's active UIDs.
+        // A subsequent check must observe its own activation.
+        repository.activeUpdateUidsFlow.first { it.isEmpty() }
         repository.isUpdatingBundles.first { !it }
         return uid
     }
@@ -252,6 +255,7 @@ class PatchBundleRepositoryTest {
     @Test
     fun `an update asked for again while it runs is not run twice`() = test {
         val uid = addSource("one")
+        source(uid)!!.makeReplaceable()
         publish("one", "2.0.0")
         downloads = CountDownLatch(1)
 
@@ -259,6 +263,7 @@ class PatchBundleRepositoryTest {
         repository.activeUpdateUidsFlow.first { uid in it }
         repository.updateCheck(allowUnsafeNetwork = true)
         downloads.countDown()
+        awaitInstalled(uid, "2.0.0")
         repository.activeUpdateUidsFlow.first { it.isEmpty() }
         repository.isUpdatingBundles.first { !it }
 
