@@ -1,7 +1,44 @@
 import io
+import json
 import unittest
 import urllib.request
-from bluem_probe import GitHubAPIAuth
+from bluem_probe import GitHubAPIAuth, check_service_asset, service_repository
+
+
+class MicroGOriginTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = "MorpheApp/morphe-microg"
+        self.data = {"id": 725874642, "owner": {"login": "MorpheApp", "id": 246280111},
+                     "full_name": self.repo, "html_url": "https://github.com/" + self.repo}
+
+    def fetch(self, url):
+        self.assertEqual(url, "https://api.github.com/repositories/725874642")
+        return json.dumps(self.data).encode()
+
+    def test_rename_uses_repo_and_owner_identity(self):
+        for repo in ("MorpheApp/MicroG-RE", self.repo, "MorpheApp/renamed-service"):
+            self.data.update(full_name=repo, html_url="https://github.com/" + repo)
+            self.assertEqual(service_repository(self.fetch), repo)
+
+    def test_rejects_reused_slug_and_changed_owner(self):
+        for changed in ({"id": 999}, {"owner": {"login": "MorpheApp", "id": 999}},
+                        {"owner": {"id": 246280111, "login": "other"}},
+                        {"full_name": "MorpheApp/../release"}, {"html_url": "https://example.org"}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                service_repository(lambda url: json.dumps({**self.data, **changed}))
+
+    def test_exact_asset_after_rename(self):
+        asset = {"name": "microg-8.0.2.apk"}
+        plan = {"microg_version": "8.0.2", "assets": {"microg": asset}}
+        base = "https://github.com/" + self.repo + "/releases/download/"
+        for tag in ("8.0.2", "v8.0.2"):
+            asset["browser_download_url"] = base + tag + "/" + asset["name"]
+            check_service_asset(self.repo, plan)
+        for suffix in ("8.0.1/microg-8.0.2.apk", "8.0.2/microg-8.0.2-noicon.apk",
+                       "8.0.2/microg-8.0.2.apk?download=1"):
+            asset["browser_download_url"] = base + suffix
+            with self.assertRaises(ValueError):
+                check_service_asset(self.repo, plan)
 
 
 class GitHubAPIAuthTest(unittest.TestCase):
