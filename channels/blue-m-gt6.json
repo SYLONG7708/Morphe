@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "channel": "blue-m-stable",
-  "sequence": 2026100953,
-  "published_at": "2026-12-30T10:26:21.278951+00:00",
+  "sequence": 2026100954,
+  "published_at": "2027-01-02T09:22:57.256781+00:00",
   "upstream": {
     "policy": "morphe-recommended-stable",
     "patches_version": "2.8.0",
@@ -15,10 +15,10 @@
   "packages": [
     {
       "package": "app.morphe.android.youtube",
-      "version_code": 2026100953,
+      "version_code": 2026100954,
       "version_name": "21.23.492",
-      "size": 212516126,
-      "sha256": "a53512a6d222983d56046423fab105c1fd3b8a6334bc62abef8caa35ce2f2158",
+      "size": 212147486,
+      "sha256": "6f6e45ab4bae8b50b1b33075e1b018464fed65192e02416e4d1dcfb348424cb5",
       "abis": [
         "arm64-v8a",
         "armeabi-v7a",
@@ -27,7 +27,7 @@
       ],
       "min_sdk": 28,
       "signer_sha256": "7cee829c140e3ba32767e541e98d99a87214b80c7b3095692549131a2d6ebf02",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100953/BlueM-21.23.492-2026100953.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100954/BlueM-21.23.492-2026100954.apk"
     },
     {
       "package": "app.morphe.android.gms",
@@ -43,7 +43,7 @@
       ],
       "min_sdk": 21,
       "signer_sha256": "0b6c9515afb195fac59601696ba0a7907a0b217ccf720b43148427ccf64343e7",
-      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100953/MicroG-8.0.2.apk"
+      "url": "https://github.com/SYLONG7708/Morphe/releases/download/blue-m-2026100954/MicroG-8.0.2.apk"
     }
   ],
   "client": {
@@ -52,10 +52,10 @@
       "dex": 13,
       "classes": 18934,
       "hot_methods": 38378,
-      "sha256": "7f91113652f923fa01596a497824b283c4ce94267d4533650b63cd5ab3d33b71"
+      "sha256": "c91ee5b260591b2cb0765fc70e7e0139450968917ce71c1b09cb478c8bd810b0"
     },
-    "fingerprint": "113350aac2f95b8630b0b2cb9dcfbd6bad8bd70f41f6af032e56abaf5d21ecdd",
-    "source_commit": "89615cfa659fd36670f960b204379d08c0075079"
+    "fingerprint": "5d76ccd10c5574729a6a59d99aaf192ca0b45b0e215cfa380a75c1819b58713b",
+    "source_commit": "2f9c3e439d50e70c8261d7b777693fe003896844"
   },
   "playback": {
     "schema": 1,
@@ -71,6 +71,6 @@
     "group": "gt6",
     "paused": false,
     "hold_models": [],
-    "not_before_ms": 1798626981278
+    "not_before_ms": 1798882377256
   }
 }
