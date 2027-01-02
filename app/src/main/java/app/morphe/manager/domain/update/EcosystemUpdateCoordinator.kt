@@ -420,8 +420,7 @@ class EcosystemUpdateCoordinator(
 
     private suspend fun youtubeVersionSupported(source: YouTubeSource): Boolean =
         patchBundleRepository
-            .scopedBundleInfoFlow(YOUTUBE_PACKAGE, source.versionName, source.versionCode)
-            .first()
+            .scopedBundleInfo(YOUTUBE_PACKAGE, source.versionName, source.versionCode)
             .any { it.enabled && it.compatible.isNotEmpty() }
 
     private fun installedYouTubeVersion(packageName: String): String? =

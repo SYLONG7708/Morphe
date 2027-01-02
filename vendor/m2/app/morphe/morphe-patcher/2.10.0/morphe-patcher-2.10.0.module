@@ -1,0 +1,158 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "app.morphe",
+    "module": "morphe-patcher",
+    "version": "2.10.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.4"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 11,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.github.MorpheApp.smali",
+          "module": "smali",
+          "version": {
+            "requires": "3f70846653"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "morphe-patcher-2.10.0.jar",
+          "url": "morphe-patcher-2.10.0.jar",
+          "size": 1726318,
+          "sha512": "7628cd0bf994ca9a6a5389ae7242ba83a5f79c5d58d0258b707a96b3b0567227f66a511ac4dd0c0d9f676caaf517bd66c4df7f90e3d28579070077916c04daa3",
+          "sha256": "122bb71b82a6c39b22283569f55f9c31f58b22fa0884d52b6e71d6a22771fb13",
+          "sha1": "9fe7eac9b4c9e51980d56fdcf662bb26259f8544",
+          "md5": "312d571c907146d00131c36886ce806d"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 11,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.bouncycastle",
+          "module": "bcpkix-jdk18on",
+          "version": {
+            "requires": "1.87"
+          }
+        },
+        {
+          "group": "com.android.tools.build",
+          "module": "apksig",
+          "version": {
+            "requires": "9.1.1"
+          }
+        },
+        {
+          "group": "com.android.tools.build",
+          "module": "apkzlib",
+          "version": {
+            "requires": "9.1.1"
+          }
+        },
+        {
+          "group": "com.github.MorpheApp",
+          "module": "ARSCLib",
+          "version": {
+            "requires": "cee82d6692"
+          }
+        },
+        {
+          "group": "com.google.guava",
+          "module": "guava",
+          "version": {
+            "requires": "33.8.0-jre"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.10.2"
+          }
+        },
+        {
+          "group": "com.github.MorpheApp.smali",
+          "module": "smali",
+          "version": {
+            "requires": "3f70846653"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "morphe-patcher-2.10.0.jar",
+          "url": "morphe-patcher-2.10.0.jar",
+          "size": 1726318,
+          "sha512": "7628cd0bf994ca9a6a5389ae7242ba83a5f79c5d58d0258b707a96b3b0567227f66a511ac4dd0c0d9f676caaf517bd66c4df7f90e3d28579070077916c04daa3",
+          "sha256": "122bb71b82a6c39b22283569f55f9c31f58b22fa0884d52b6e71d6a22771fb13",
+          "sha1": "9fe7eac9b4c9e51980d56fdcf662bb26259f8544",
+          "md5": "312d571c907146d00131c36886ce806d"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "morphe-patcher-2.10.0-sources.jar",
+          "url": "morphe-patcher-2.10.0-sources.jar",
+          "size": 455886,
+          "sha512": "58d577c3e4599b26ff70093b92f262529f0ec421a586816bb632a8807f44b839c4907bea12d810e54714cd0c281dcca7506fba87908841bf8ae2fd07d66e49f0",
+          "sha256": "b5cf8c0435c074502f788e9e59dfdb1f68ea3d8bce40d425bca2650e4a91a181",
+          "sha1": "1257c3a68ba16e3f23a0dc75b7deef1d8c7dc08c",
+          "md5": "4e04dbfa25618577f7a04149cdbc0b13"
+        }
+      ]
+    }
+  ]
+}

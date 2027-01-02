@@ -65,6 +65,17 @@
     },
     "tag": "v2.1.0"
   },
+  "morphe-patcher:2.10.0": {
+    "commit": "573a851b978a60c07ab6c1b2948a283e7f0f9421",
+    "repository": "MorpheApp/morphe-patcher",
+    "sha256": {
+      "morphe-patcher-2.10.0-sources.jar": "b5cf8c0435c074502f788e9e59dfdb1f68ea3d8bce40d425bca2650e4a91a181",
+      "morphe-patcher-2.10.0.jar": "122bb71b82a6c39b22283569f55f9c31f58b22fa0884d52b6e71d6a22771fb13",
+      "morphe-patcher-2.10.0.module": "091b5cb18e13be000c9244525dabe81889277f93bf171c79f085e8203956cdfd",
+      "morphe-patcher-2.10.0.pom": "21aca5d614b1f22b909c4e53d3af162ea747795bcd497460b6b94fd63e56f160"
+    },
+    "tag": "v2.10.0"
+  },
   "morphe-patcher:2.2.0": {
     "commit": "84b4990d8fee9041d21811a84bef51fe239c437c",
     "repository": "MorpheApp/morphe-patcher",

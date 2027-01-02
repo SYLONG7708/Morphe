@@ -69,6 +69,7 @@ import app.morphe.manager.patcher.patch.PatchBundleInfo
 import app.morphe.manager.patcher.patch.PatchBundleInfo.Extensions.otherBuildPatchesByUid
 import app.morphe.manager.patcher.patch.PatchBundleInfo.Extensions.patchNamesByUid
 import app.morphe.manager.patcher.patch.PatchBundleInfo.Extensions.patchesByName
+import app.morphe.manager.patcher.patch.PatchBundleInfo.Extensions.patchesLeftOutByUid
 import app.morphe.manager.patcher.patch.PatchLockState
 import app.morphe.manager.patcher.patch.PatchSourceRef
 import app.morphe.manager.patcher.patch.PathValidationResult
@@ -84,7 +85,8 @@ import app.morphe.manager.patcher.progress.StepProgressProvider
 import app.morphe.manager.patcher.progress.toLogText
 import app.morphe.manager.service.ForegroundWork
 import app.morphe.manager.ui.model.*
-import app.morphe.manager.ui.model.navigation.Patcher
+import app.morphe.manager.ui.model.navigation.PatcherInput
+import app.morphe.manager.ui.model.navigation.Screen
 import app.morphe.manager.util.*
 import app.morphe.patcher.apk.ApkManifest
 import app.morphe.patcher.apk.SplitArchive
@@ -103,7 +105,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Log lines the error dialog already spells out field by field in its diagnostics card, dropped
+ * Log lines the error page already spells out field by field in its diagnostics card, dropped
  * from the log it falls back to so the same values are not read twice.
  */
 private val SummarisedLogPrefixes = listOf(
@@ -118,7 +120,7 @@ private val SummarisedLogPrefixes = listOf(
  */
 @OptIn(SavedStateHandleSaveableApi::class)
 class PatcherViewModel(
-    private val input: Patcher.ViewModelParams,
+    private val input: PatcherInput,
     private val installer: InstallViewModel,
     private val app: Application,
     private val messages: UserMessages,
@@ -161,8 +163,20 @@ class PatcherViewModel(
     }
     private var appliedSelection: PatchSelection = input.selectedPatches.mapValues { it.value.toSet() }
     private var appliedOptions: Options = input.options
-    val patchedFromInstalledDevice: Boolean
+    private val patchedFromInstalledDevice: Boolean
         get() = (selectedApp as? SelectedApp.Local)?.fromInstalledDevice == true
+
+    /**
+     * The conflict the install has stopped at, where that is with the installed app this run was
+     * patched from. Its key was bound to differ, so the user is asked about it on a page of its own
+     * instead of the result showing a failure. Only one that an uninstall here clears, as the page
+     * speaks of it.
+     */
+    val expectedConflict: InstallState.Conflict?
+        get() = (installer.installState as? InstallState.Conflict)?.takeIf {
+            patchedFromInstalledDevice && !usingMountInstall && it.canUninstall &&
+                    it.permissionHolders.isEmpty() && it.reason == InstallConflictReason.DIFFERENT_KEY
+        }
 
     private var currentActivityRequest: Pair<CompletableDeferred<Boolean>, String>? by mutableStateOf(
         null
@@ -175,7 +189,7 @@ class PatcherViewModel(
 
     private val _patchingFailedChannel = Channel<Unit>(Channel.CONFLATED)
 
-    /** Fires once a run fails, for the screen to open the error dialog on. A recreated screen does not hear it again. */
+    /** Fires once a run fails, for the screen to open the error on. A recreated screen does not hear it again. */
     val patchingFailedEvent: Flow<Unit> = _patchingFailedChannel.receiveAsFlow()
 
     /** Whether this run installs on its own, set before the install starts so the screen shows it coming. */
@@ -238,11 +252,11 @@ class PatcherViewModel(
 
     /** The sources this run drew from, scoped to the app it started from. */
     private suspend fun scopedBundles(): Map<Int, PatchBundleInfo.Scoped> = runBundlesLock.withLock {
-        runBundles ?: patchBundleRepository.scopedBundleInfoFlow(
+        runBundles ?: patchBundleRepository.scopedBundleInfo(
             packageName,
             input.selectedApp.version,
             input.selectedApp.versionCode
-        ) { apkFormFactor.await() }.first().associateBy { it.uid }.also { runBundles = it }
+        ) { apkFormFactor.await() }.associateBy { it.uid }.also { runBundles = it }
     }
 
     /**
@@ -324,22 +338,11 @@ class PatcherViewModel(
     }
 
     /**
-     * Non-null when a bundle requires a newer morphe-patcher than the one bundled
-     * in this version of Morphe.
-     *
-     * @param requiredVersion  The minimum patcher version declared in the bundle.
-     * @param bundleName       The display name of the offending bundle.
+     * Set when a bundle requires a newer morphe-patcher than the one bundled in this version of
+     * Morphe, which leaves nothing to run. The page that says so takes the place of the run's.
      */
-    data class IncompatiblePatcherVersionState(
-        val requiredVersion: String,
-        val bundleName: String,
-    )
-    var incompatiblePatcherVersion by mutableStateOf<IncompatiblePatcherVersionState?>(null)
+    var managerOutdated by mutableStateOf<Screen.ManagerOutdated?>(null)
         private set
-
-    fun dismissIncompatiblePatcherVersion() {
-        incompatiblePatcherVersion = null
-    }
 
     /**
      * Called when the user acknowledges the storage permission warning and chooses
@@ -379,7 +382,7 @@ class PatcherViewModel(
      */
     private suspend fun resolveForeignFormFactor(): FormFactor? {
         val device = pm.deviceFormFactor()
-        val declared = patchBundleRepository.appMetadata.value[packageName]?.formFactors.orEmpty()
+        val declared = patchBundleRepository.awaitSnapshot().appMetadata[packageName]?.formFactors.orEmpty()
         if (declared.none { it.isForeignTo(device) }) return null
         return ApkFormFactorResolver.resolve(outputFile)?.takeIf { it.isForeignTo(device) }
     }
@@ -412,10 +415,11 @@ class PatcherViewModel(
     }
 
     private suspend fun collectSelectedBundleMetadata(): List<PatchSourceRef> {
-        val globalBundles = patchBundleRepository.enabledBundlesInfoFlow.first()
+        val snapshot = patchBundleRepository.awaitSnapshot()
+        val globalBundles = snapshot.enabledInfo
         val scopedBundles = scopedBundles()
         val sanitizedSelection = sanitizeSelection(appliedSelection, scopedBundles)
-        val displayNames = patchBundleRepository.sources.first().associate { it.uid to it.displayTitle }
+        val displayNames = snapshot.sources.associate { it.uid to it.displayTitle }
 
         return sanitizedSelection.inSourceOrder(displayNames.keys.toList()).keys.mapNotNull { uid ->
             val name = (displayNames[uid] ?: scopedBundles[uid]?.name ?: globalBundles[uid]?.name)
@@ -428,12 +432,17 @@ class PatcherViewModel(
         }.distinctBy { it.name }
     }
 
-    /**
-     * Collects app and bundle metadata to populate [PatcherErrorInfo] in the error dialog.
-     * Called as soon as patching fails so the dialog opens without an extra async wait, and
-     * before the dialog opens on a failed install.
-     */
-    suspend fun buildErrorInfo(): PatcherErrorInfo {
+    /** The page on why [failure] came about, opened as soon as patching fails and from a failed install. */
+    suspend fun failurePage(failure: PatcherFailure): Screen.RunFailure {
+        val message = when (failure) {
+            PatcherFailure.PATCHING -> failureDetails
+            PatcherFailure.INSTALL -> (installer.installState as? InstallState.Error)?.message.orEmpty()
+        }
+        return Screen.RunFailure(failure, buildErrorInfo(), message)
+    }
+
+    /** Collects the app and bundle metadata the error is reported with. */
+    private suspend fun buildErrorInfo(): PatcherErrorInfo {
         // Read from what the run started with, since a failed run leaves no output APK to name
         val label = withContext(Dispatchers.IO) {
             runCatching {
@@ -446,7 +455,8 @@ class PatcherViewModel(
         }
         val bundles = collectSelectedBundleMetadata()
         return PatcherErrorInfo(
-            appName = label ?: packageName,
+            // A temporary input is gone once its run has ended well, by when the build is named
+            appName = label ?: exportMetadata?.appName ?: packageName,
             packageName = packageName,
             appVersion = version ?: UNSPECIFIED_VERSION,
             patchCount = patchCount,
@@ -536,10 +546,10 @@ class PatcherViewModel(
         get() = patchRun.state.value.steps.firstOrNull { it.state == State.FAILED }?.message.orEmpty()
 
     /**
-     * The error as the error dialog spells it out. A failed step that says nothing falls back to
+     * The error as its page spells it out. A failed step that says nothing falls back to
      * the patching log, so the user always has something to act on.
      */
-    val failureDetails: String
+    private val failureDetails: String
         get() = failureMessage.ifBlank {
             patchRun.report().log
                 .filterNot { [_, message] -> SummarisedLogPrefixes.any { message.startsWith(it) } }
@@ -547,8 +557,8 @@ class PatcherViewModel(
         }
 
     private val workManager = WorkManager.getInstance(app)
-    private val _patcherSucceeded = MutableStateFlow<Boolean?>(null)
-    val patcherSucceeded: StateFlow<Boolean?> = _patcherSucceeded.asStateFlow()
+    val patcherSucceeded: StateFlow<Boolean?>
+        field = MutableStateFlow<Boolean?>(null)
 
     /**
      * What the run logged, taken once it is over: a patch may warn up to its last moment. Null
@@ -569,7 +579,7 @@ class PatcherViewModel(
             }
         }
 
-    private val succeeded = _patcherSucceeded.filter { it == true }
+    private val succeeded = patcherSucceeded.filter { it == true }
 
     /** The sources the app was patched from, named on the success screen. */
     val patchSources: StateFlow<List<PatchSourceRef>> = succeeded
@@ -623,7 +633,7 @@ class PatcherViewModel(
                 putInt(KEY_COMPLETED_PATCHES, run.completedPatches)
                 putString(KEY_FAILED_PATCH, run.failedPatch)
                 putBoolean(KEY_SUCCESS_SCREEN, showSuccessScreen)
-                _patcherSucceeded.value?.let { putBoolean(KEY_SUCCEEDED, it) }
+                patcherSucceeded.value?.let { putBoolean(KEY_SUCCEEDED, it) }
             }
         }
 
@@ -646,10 +656,10 @@ class PatcherViewModel(
         val progress = restoredProgress ?: return
         if (!progress.containsKey(KEY_SUCCEEDED)) return
 
-        _patcherSucceeded.value = progress.getBoolean(KEY_SUCCEEDED)
+        patcherSucceeded.value = progress.getBoolean(KEY_SUCCEEDED)
         showSuccessScreen = progress.getBoolean(KEY_SUCCESS_SCREEN)
         isPatching = false
-        if (_patcherSucceeded.value == true) viewModelScope.launch { patchedApp() }
+        if (patcherSucceeded.value == true) viewModelScope.launch { patchedApp() }
     }
 
     /**
@@ -699,15 +709,16 @@ class PatcherViewModel(
         patchSourcesForLog = collectSelectedBundleMetadata()
 
         // Check that all selected bundles are compatible with the patcher bundled in this
-        // version of the manager. If a bundle requires a newer patcher, block and show a dialog
-        // asking the user to update the manager app
-        val globalBundlesForCheck = patchBundleRepository.enabledBundlesInfoFlow.first()
+        // version of the manager. If a bundle requires a newer patcher, block and ask the user to
+        // update the manager app
+        val globalBundlesForCheck = patchBundleRepository.awaitSnapshot().enabledInfo
         appliedSelection.keys.forEach { uid ->
             val bundle = globalBundlesForCheck[uid] ?: return@forEach
             if (bundle.requiresNewerPatcher) {
-                incompatiblePatcherVersion = IncompatiblePatcherVersionState(
-                    requiredVersion = bundle.patcherVersion.orEmpty(),
-                    bundleName = bundle.name,
+                managerOutdated = Screen.ManagerOutdated(
+                    uid = uid,
+                    sourceName = bundle.name,
+                    patcherVersion = bundle.patcherVersion.orEmpty()
                 )
                 return false
             }
@@ -928,6 +939,7 @@ class PatcherViewModel(
             // Taken here as well as before patching, because a copy starts out with no snapshot of
             // its own and would flag every patch it was just built with as new
             seenPatches = bundles.values.patchNamesByUid(),
+            leftOutPatches = bundles.values.patchesLeftOutByUid(input.allowIncompatible),
             otherBuildPatches = bundles.values.otherBuildPatchesByUid()
         )
     }
@@ -943,30 +955,30 @@ class PatcherViewModel(
     /**
      * True while an APK export is in progress. Observed by UI to disable the save button.
      */
-    private val _isSaving = MutableStateFlow(false)
-    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+    val isSaving: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
     fun export(uri: Uri?) = viewModelScope.launch {
         uri?.let { targetUri ->
-            if (_isSaving.value) return@let
-            _isSaving.value = true
+            if (isSaving.value) return@let
+            isSaving.value = true
             try {
                 ensureExportMetadata()
                 finishExport(app.exportFileTo(outputFile, targetUri))
             } finally {
-                _isSaving.value = false
+                isSaving.value = false
             }
         }
     }
 
     fun exportToDownloads() = viewModelScope.launch {
-        if (_isSaving.value || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@launch
-        _isSaving.value = true
+        if (isSaving.value || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@launch
+        isSaving.value = true
         try {
             ensureExportMetadata()
             finishExport(app.exportApkToDownloads(outputFile, exportFileName))
         } finally {
-            _isSaving.value = false
+            isSaving.value = false
         }
     }
 
@@ -1052,8 +1064,8 @@ class PatcherViewModel(
         observeWorkerJob = viewModelScope.launch {
             workManager.getWorkInfoByIdFlow(id).collect { workInfo ->
                 // An outcome restored after process death was handled already, auto-install and
-                // failure dialog included, and a pruned record says nothing new either
-                if (workInfo?.state?.isFinished != false && _patcherSucceeded.value != null) return@collect
+                // error page included, and a pruned record says nothing new either
+                if (workInfo?.state?.isFinished != false && patcherSucceeded.value != null) return@collect
 
                 when (workInfo?.state) {
                     WorkInfo.State.SUCCEEDED -> {
@@ -1080,10 +1092,10 @@ class PatcherViewModel(
                                 withContext(Dispatchers.Main) {
                                     if (!usingMountInstall) cleanupTemporaryInput()
                                     patchingCompletedAt = System.currentTimeMillis()
-                                    patchingCompletedInForeground = _patcherSucceeded.subscriptionCount.value > 0
+                                    patchingCompletedInForeground = patcherSucceeded.subscriptionCount.value > 0
                                     isPatching = false
                                     runReport = patchRun.report()
-                                    _patcherSucceeded.value = true
+                                    patcherSucceeded.value = true
                                     scheduleSuccessScreen()
                                     scheduleAutoInstallIfNeeded()
                                 }
@@ -1096,7 +1108,7 @@ class PatcherViewModel(
                         releaseForeground()
                         isPatching = false
                         runReport = patchRun.report()
-                        _patcherSucceeded.value = false
+                        patcherSucceeded.value = false
                         showSuccessScreen = true
                         _patchingFailedChannel.trySend(Unit)
                     }
@@ -1105,14 +1117,14 @@ class PatcherViewModel(
                     WorkInfo.State.ENQUEUED,
                     WorkInfo.State.BLOCKED -> {
                         isPatching = true
-                        _patcherSucceeded.value = null
+                        patcherSucceeded.value = null
                     }
                     WorkInfo.State.CANCELLED -> {
                         releaseForeground()
-                        _patcherSucceeded.value = null
+                        patcherSucceeded.value = null
                     }
                     // Not on record yet, or pruned
-                    null -> _patcherSucceeded.value = null
+                    null -> patcherSucceeded.value = null
                 }
             }
         }
@@ -1213,7 +1225,7 @@ class PatcherViewModel(
             }
             autoInstallPending = true
         }
-        if (installer.installState is InstallViewModel.InstallState.Ready) startInstall(automatic = true)
+        if (installer.installState is InstallState.Ready) startInstall(automatic = true)
         // The installer owns the state from here, and an attempt that ends in nothing must not
         // leave the screen claiming an install forever
         autoInstallPending = false

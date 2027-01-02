@@ -12,7 +12,7 @@ import app.morphe.patcher.patch.InstallerType
  * UI-facing lock state derived from a patch's availability resolver for the current install target.
  *
  * Not stored anywhere; computed on demand by [PatchInfo.lockState] and consumed by the expert-mode
- * dialog to disable checkboxes and surface the reason the patch cannot be toggled.
+ * screen to disable checkboxes and surface the reason the patch cannot be toggled.
  */
 @Immutable
 sealed interface PatchLockState {
