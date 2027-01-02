@@ -28,6 +28,17 @@ class CloudRecoveryTest(unittest.TestCase):
         self.assertEqual("retain", self.choose(
             "HTTP 503\nValueError: Official asset digest/size mismatch")["action"])
 
+    def test_release_gradle_test_task_blocked_by_maven_rate_limit(self):
+        self.run["path"] = ".github/workflows/release.yml"
+        logs = (
+            "> Task :app:testDebugUnitTest FAILED\n"
+            "> Could not resolve all files for configuration ':app:debugUnitTestRuntimeClasspath'.\n"
+            "   > Could not download nativeruntime-dist-compat-1.0.20.jar\n"
+            "      > Received status code 429 from server: Too Many Requests\n"
+        )
+        self.assertEqual("retry", self.choose(logs)["action"])
+        self.assertEqual("retain", self.choose(logs + "2 tests completed, 1 failed")["action"])
+
     def test_release_curl_504_failure_triggers_cloud_recovery(self):
         self.run["id"] = 42465154565
         self.run["path"] = ".github/workflows/release.yml"

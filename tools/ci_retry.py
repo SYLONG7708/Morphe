@@ -20,7 +20,9 @@ TRANSIENT = re.compile(
 )
 PERMANENT = re.compile(
     r"signature verification failed|hash mismatch|compilation error|"
-    r"tests? (?:failed|completed, [1-9].* failed)|failed to find package|"
+    # Gradle can report ":app:testDebugUnitTest FAILED" or ":test FAILED" before running any tests.
+    r"(?<![\w:])tests? (?:failed|completed, [1-9].* failed)|There were failing tests|"
+    r"failed to find package|"
     r"status code[^\n]*(?:401|403)|"
     r"HTTP Error (?:401|403|404)\b|"
     r"curl: \(22\) The requested URL returned error: (?:401|403)\b|"

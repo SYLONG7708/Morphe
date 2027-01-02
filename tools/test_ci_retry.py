@@ -9,6 +9,21 @@ MISSING = "   > Could not find org.jetbrains.kotlin:kotlin-stdlib-common:1.9.22.
 
 
 class GradleRecoveryTest(unittest.TestCase):
+    def test_gradle_task_failure_needs_transient_evidence(self):
+        for task in (":app:testDebugUnitTest", ":patcher-core:test"):
+            with self.subTest(task=task):
+                status = f"> Task {task} FAILED\n"
+                self.assertFalse(ci_retry.retryable(status))
+                self.assertTrue(ci_retry.retryable(
+                    status + "> Could not GET 'https://repo.maven.apache.org/maven2/example.jar'.\n"
+                    "  > Received status code 429 from server: Too Many Requests\n"))
+
+    def test_real_test_failures_override_transient_errors(self):
+        for result in ("1 test failed", "2 tests completed, 1 failed", "There were failing tests."):
+            with self.subTest(result=result):
+                self.assertFalse(ci_retry.retryable(
+                    f"> Task :app:testDebugUnitTest FAILED\nHTTP 429\n{result}"))
+
     def test_exact_published_coordinates_are_checked(self):
         probe = Mock(return_value=True)
         self.assertTrue(ci_retry.published_dependencies_available(MISSING * 2, probe))
