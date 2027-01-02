@@ -1,0 +1,10 @@
+--- a/app/src/main/java/app/morphe/manager/ui/screen/settings/SettingsPage.kt
++++ b/app/src/main/java/app/morphe/manager/ui/screen/settings/SettingsPage.kt
+@@ -184,6 +184,7 @@
+             UpdatesItems(
+                 settingsViewModel = settingsViewModel,
+                 onManagerPrereleasesToggle = homeViewModel::checkForManagerUpdates,
++                onYouTubeUpdate = homeViewModel.patchFlow::openOneTapHubDialog,
+                 onOpen = onOpen
+             )
+         }

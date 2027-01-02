@@ -1,0 +1,53 @@
+--- a/app/src/main/java/app/morphe/manager/MainActivity.kt
++++ b/app/src/main/java/app/morphe/manager/MainActivity.kt
+@@ -39,4 +39,8 @@
+ import app.morphe.manager.domain.manager.UI_SCALE_DEFAULT
+ import app.morphe.manager.domain.repository.PatchBundleRepository
++import app.morphe.manager.domain.update.EcosystemUpdateCoordinator
++import app.morphe.manager.domain.update.InstallableUpdate
++import app.morphe.manager.license.DeviceActivationActivity
++import app.morphe.manager.license.DeviceLicenseManager
+ import app.morphe.manager.notification.UpdateNotifications
+ import app.morphe.manager.service.ForegroundWork
+@@ -74,4 +78,5 @@
+ 
+     private val foregroundWork: ForegroundWork by inject()
++    private val updateCoordinator: EcosystemUpdateCoordinator by inject()
+ 
+     private val mainViewModel: MainViewModel by viewModel()
+@@ -110,4 +115,10 @@
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++
++        if (!DeviceLicenseManager.isLicensed(this)) {
++            startActivity(Intent(this, DeviceActivationActivity::class.java))
++            finish()
++            return
++        }
+ 
+         enableEdgeToEdge()
+@@ -227,4 +238,12 @@
+         if (intent.getBooleanExtra(UpdateNotifications.EXTRA_TRIGGER_UPDATE_CHECK, false)) {
+             homeViewModel.checkForUpdates()
++            when (intent.getStringExtra(UpdateNotifications.EXTRA_UPDATE_ACTION)) {
++                UpdateNotifications.ACTION_YOUTUBE -> {
++                    mainViewModel.navigator.makeWay()
++                    homeViewModel.patchFlow.start(EcosystemUpdateCoordinator.YOUTUBE_PACKAGE)
++                }
++                UpdateNotifications.ACTION_MANAGER -> installUpdate(InstallableUpdate.MANAGER)
++                UpdateNotifications.ACTION_MICROG -> installUpdate(InstallableUpdate.MICROG)
++            }
+             return
+         }
+@@ -268,4 +287,11 @@
+                 }
+             }
++        }
++    }
++
++    private fun installUpdate(component: InstallableUpdate) {
++        lifecycleScope.launch {
++            runCatching { updateCoordinator.installPrepared(component) }
++                .onFailure { Log.w(LOG_TAG, "Could not install $component update", it) }
+         }
+     }

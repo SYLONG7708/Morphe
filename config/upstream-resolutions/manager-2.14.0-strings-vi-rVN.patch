@@ -1,0 +1,10 @@
+--- a/app/src/main/res/values-vi-rVN/strings.xml
++++ b/app/src/main/res/values-vi-rVN/strings.xml
+@@ -1726,4 +1726,7 @@
+     <string name="tour_prompt_confirm">Cho tôi xem</string>
+     <string name="onboarding_restart_title">Khám phá tính năng</string>
+     <string name="onboarding_restart_desc">Hướng dẫn từng bước về các tính năng chính</string>
++    <string name="settings_appearance_patch_list">Danh sách bản vá</string>
++    <string name="settings_appearance_patch_categories">Nhóm theo danh mục</string>
++    <string name="settings_appearance_patch_categories_description">Chia danh sách bản vá theo các danh mục mà nguồn khai báo, để các nguồn không khai báo danh mục nào thành một danh sách thường.</string>
+ </resources>

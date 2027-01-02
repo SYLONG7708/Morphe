@@ -1,0 +1,40 @@
+--- a/app/src/main/java/app/morphe/manager/ui/screen/HomeScreen.kt
++++ b/app/src/main/java/app/morphe/manager/ui/screen/HomeScreen.kt
+@@ -21,6 +21,7 @@
+ import androidx.lifecycle.Lifecycle
+ import androidx.lifecycle.compose.LifecycleEventEffect
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import app.morphe.manager.domain.update.SafeIntegrationProfile
+ import app.morphe.manager.R
+ import app.morphe.manager.domain.manager.*
+ import app.morphe.manager.notification.UserMessages
+@@ -188,6 +189,14 @@
+ 
+     // Gesture hint: shown once per bundle addition, in-memory
+     val showGestureHint by homeViewModel.apps.showSwipeGestureHint.collectAsStateWithLifecycle()
++
++    // Both the home list and the version catalog need to be ready for one-tap source selection.
++    val oneTapReady by homeViewModel.oneTapReady.collectAsStateWithLifecycle(initialValue = false)
++    LaunchedEffect(homeAppState != null, oneTapReady, onboardingState) {
++        if (homeAppState != null && oneTapReady && onboardingState == null) {
++            homeViewModel.patchFlow.inspectOneTapHubOptions()
++        }
++    }
+ 
+     val startInstallQueue = rememberInstallQueue(
+         installViewModel = installViewModel,
+@@ -361,7 +370,13 @@
+                         showMoreAppsCard = showMoreAppsCard
+                     ),
+                     appActions = HomeAppActions(
+-                        onAppClick = homeViewModel::handleAppClick,
++                        onAppClick = { item ->
++                            if (item.packageName == SafeIntegrationProfile.GOOGLE_YOUTUBE_PACKAGE && item.installedApp == null) {
++                                homeViewModel.patchFlow.openOneTapHubDialog()
++                            } else {
++                                homeViewModel.handleAppClick(item)
++                            }
++                        },
+                         onPatchApp = homeViewModel::patchApp,
+                         onOpenApp = { item -> homeViewModel.openApp(item.currentPackageName) },
+                         onAddToQueue = homeViewModel::addToBatchQueue,

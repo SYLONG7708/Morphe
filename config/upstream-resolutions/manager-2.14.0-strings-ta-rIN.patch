@@ -1,0 +1,11 @@
+--- a/app/src/main/res/values-ta-rIN/strings.xml
++++ b/app/src/main/res/values-ta-rIN/strings.xml
+@@ -782,7 +782,7 @@
+     <string name="patcher_message_6">வெளியே பாருங்கள், வானிலை இதமாக இருக்கிறது… 🌤️</string>
+     <string name="patcher_message_7">1 மற்றும் 0-களைச் சரிசெய்கிறோம்... 🤖</string>
+     <string name="patcher_message_8">சிக்கலான டிஜிட்டல் வலைகளை அவிழ்க்கிறோம்… 🍝</string>
+-    <!-- Morphe patches fix YouTube bugs that Google still has not fixed. -->
++    <!-- SyMorphe patches fix YouTube bugs that Google still has not fixed. -->
+     <string name="patcher_message_9">பேட்ச் செய்யப்படாத செயலியில் உள்ள பிழைகளைச் சரிசெய்கிறோம்… 🪲</string>
+     <string name="patcher_message_10">சிறந்த பேட்சுகளுக்காகக் காத்திருப்பது பலன் தரும்… ⏳</string>
+     <string name="patcher_message_11">பிக்சல்கள் ஜொலிக்கும் வரை மெருகூட்டுகிறோம்… 💎</string>

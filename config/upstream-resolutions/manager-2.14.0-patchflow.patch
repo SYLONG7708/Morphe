@@ -1,0 +1,573 @@
+--- a/app/src/main/java/app/morphe/manager/ui/viewmodel/PatchFlow.kt
++++ b/app/src/main/java/app/morphe/manager/ui/viewmodel/PatchFlow.kt
+@@ -15,6 +15,18 @@
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.setValue
++import app.morphe.manager.domain.update.EcosystemUpdateCoordinator
++import app.morphe.manager.domain.update.InstallableUpdate
++import app.morphe.manager.domain.update.OneTapSourcePolicy
++import app.morphe.manager.domain.update.OneTapYouTubeMode
++import app.morphe.manager.domain.update.SafeIntegrationProfile
++import app.morphe.manager.domain.update.UpdateStatus
++import app.morphe.manager.domain.update.VerifiedYouTubeSourceDownloader
++import app.morphe.manager.domain.update.YouTubeSourceDownloadResult
++import app.morphe.manager.domain.update.YouTubeSourceResolver
++import app.morphe.manager.domain.update.YouTubeVersionBuild
++import app.morphe.manager.BuildConfig
++import app.morphe.manager.domain.installer.InstallResult
+ import app.morphe.manager.R
+ import app.morphe.manager.data.room.apps.installed.InstalledApp
+ import app.morphe.manager.data.room.apps.installed.trackingKey
+@@ -22,6 +34,7 @@
+ import app.morphe.manager.domain.batch.BatchPatchCoordinator
+ import app.morphe.manager.domain.bundles.*
+ import app.morphe.manager.domain.installer.InstallerManager
++import app.morphe.manager.domain.installer.RootInstaller
+ import app.morphe.manager.domain.manager.*
+ import app.morphe.manager.domain.repository.*
+ import app.morphe.manager.domain.selection.PatchSelectionUtils.restrictTo
+@@ -52,6 +65,7 @@
+ import app.morphe.patcher.patch.AppTarget
+ import kotlinx.coroutines.*
+ import kotlinx.coroutines.flow.StateFlow
++import java.io.File
+ 
+ /** Free storage below which patching is warned against before it starts. */
+ const val LOW_DISK_SPACE_THRESHOLD_BYTES = 1_000_000_000L
+@@ -67,6 +81,29 @@
+     /** Whether to mount the build or install it, which decides the patches that apply. */
+     data object InstallMode : PatchFlowQuestion
+ }
++
++/** Device inspection shown before starting either one-tap YouTube workflow. */
++data class OneTapHubUiState(
++    val checking: Boolean = true,
++    val working: Boolean = false,
++    val localYouTubeVersion: String? = null,
++    val localYouTubeVersionCode: Long? = null,
++    val localYouTubeCompatible: Boolean = false,
++    val recommendedYouTubeVersion: String? = null,
++    val microgInstalledVersion: String? = null,
++    val microgAvailableVersion: String? = null,
++    val microgStatus: UpdateStatus? = null,
++    val existingPatchedYouTubePackage: String? = null,
++    val existingPatchedYouTubeVersion: String? = null,
++    val existingPatchedMicrogVersion: String? = null,
++    val errorMessage: String? = null,
++)
++
++private data class ExistingPatchedPair(
++    val youtubePackage: String,
++    val youtubeVersion: String?,
++    val microgVersion: String?,
++)
+ 
+ /**
+  * What the patch flow knows of the run it sets up, from the app it was started for to where an
+@@ -109,6 +146,7 @@
+     val useMount: Boolean = false,
+     val allowIncompatible: Boolean = false,
+     override val downloadUrl: String? = null,
++    val automaticMode: OneTapYouTubeMode? = null,
+     override val hiddenSources: Int = 0
+ ) : ApkRequest {
+     override val lacksMountTarget: Boolean get() = useMount && stockAppInstalled != true
+@@ -137,10 +175,26 @@
+     private val compatibleVersions: StateFlow<Map<String, List<BundledAppTarget>>?>,
+     private val selectionPanel: SelectionPanelController,
+     private val patcherProcesses: PatcherProcesses,
++    private val ecosystemUpdateCoordinator: EcosystemUpdateCoordinator,
++    private val verifiedYouTubeSourceDownloader: VerifiedYouTubeSourceDownloader,
++    private val pm: PM,
++    private val rootInstaller: RootInstaller,
++    private val originalApkRepository: OriginalApkRepository,
+     private val runPlanner: RunPlanner,
+     downloadedApkFinder: DownloadedApkFinder
+ ) : RunSetup {
+     private val steps = RunSteps(navigator, queue = null, onLeft = ::cancel)
++
++    lateinit var requestInstallPermission: () -> Unit
++
++    var automaticYouTubeDownloadProgressPercent by mutableStateOf<Int?>(null)
++        private set
++    var oneTapHubUiState by mutableStateOf(OneTapHubUiState())
++        private set
++    var showOneTapYouTubeDialog by mutableStateOf(false)
++        private set
++    private var oneTapHubInspectionHandled = false
++    private var resumeOneTapAfterInstallPermission: OneTapYouTubeMode? = null
+ 
+     /** The run being set up, null while there is none. */
+     var session by mutableStateOf<PatchFlowSession?>(null)
+@@ -206,9 +260,17 @@
+     fun start(
+         packageName: String,
+         repatchedPackageName: String? = null,
+-        patchedFrom: Set<Int> = emptySet()
++        patchedFrom: Set<Int> = emptySet(),
++        automaticMode: OneTapYouTubeMode? = null
+     ) = startAfresh {
+-        session = sessionFor(packageName, repatchedPackageName, patchedFrom)
++        val current = sessionFor(packageName, repatchedPackageName, patchedFrom)
++        session = when (automaticMode) {
++            OneTapYouTubeMode.LOCAL_INSTALLED ->
++                current.copy(automaticMode = automaticMode, recommendedVersion = null, selectedVersion = null)
++            OneTapYouTubeMode.MORPHE_RECOMMENDED ->
++                current.copy(automaticMode = automaticMode, bundleUid = current.selectedVersion?.bundleUid)
++            null -> current
++        }
+         // Started while the user picks the APK and patches, so patching does not wait for it
+         patcherProcesses.startAhead()
+ 
+@@ -285,6 +347,220 @@
+         return current.selectedVersion?.takeIf { it.target.version == app.version }?.bundleUid
+     }
+ 
++    private data class LocalYouTubeInspection(
++        val version: String?,
++        val versionCode: Long?,
++        val compatible: Boolean,
++    )
++
++    /**
++     * Inspects the installed YouTube, current Morphe recommendation, and matching MicroG.
++     * No browser or file picker is opened; the result is presented as two one-tap choices.
++     */
++    fun inspectOneTapHubOptions(showDialog: Boolean = true, force: Boolean = false) {
++        if (!force && (oneTapHubInspectionHandled || session != null)) return
++        oneTapHubInspectionHandled = true
++        if (showDialog) showOneTapYouTubeDialog = true
++
++        scope.launch {
++            oneTapHubUiState = oneTapHubUiState.copy(
++                checking = true,
++                working = false,
++                errorMessage = null,
++            )
++            val snapshotResult = runCatching {
++                ecosystemUpdateCoordinator.refresh(downloadAssets = false)
++            }
++            val snapshot = snapshotResult.getOrNull()
++            val local = inspectInstalledYouTube()
++            val recommended = versionsOf(EcosystemUpdateCoordinator.YOUTUBE_PACKAGE).recommended()
++                ?.version
++                ?: snapshot?.youtube?.availableVersion
++                ?: BuildConfig.BUNDLED_YOUTUBE_SOURCE_VERSION
++                    .takeIf { BuildConfig.BUNDLED_ECOSYSTEM_ENABLED && it.isNotBlank() }
++            val installedMicrog = pm.getPackageInfo(EcosystemUpdateCoordinator.MICROG_PACKAGE)
++                ?.versionName
++            val existingPair = SafeIntegrationProfile.compatiblePackagePairs
++                .asSequence()
++                .filter { (youtubePackage, _) ->
++                    youtubePackage != SafeIntegrationProfile.patchedYouTubePackage
++                }
++                .mapNotNull { (youtubePackage, microgPackage) ->
++                    val youtube = pm.getPackageInfo(youtubePackage) ?: return@mapNotNull null
++                    ExistingPatchedPair(
++                        youtubePackage = youtubePackage,
++                        youtubeVersion = youtube.versionName,
++                        microgVersion = pm.getPackageInfo(microgPackage)?.versionName,
++                    )
++                }
++                .firstOrNull()
++
++            oneTapHubUiState = OneTapHubUiState(
++                checking = false,
++                localYouTubeVersion = local.version,
++                localYouTubeVersionCode = local.versionCode,
++                localYouTubeCompatible = local.compatible,
++                recommendedYouTubeVersion = recommended,
++                microgInstalledVersion = snapshot?.microg?.installedVersion ?: installedMicrog,
++                microgAvailableVersion = snapshot?.microg?.availableVersion,
++                microgStatus = snapshot?.microg?.status
++                    ?: if (installedMicrog == null) UpdateStatus.NOT_INSTALLED else UpdateStatus.UP_TO_DATE,
++                existingPatchedYouTubePackage = existingPair?.youtubePackage,
++                existingPatchedYouTubeVersion = existingPair?.youtubeVersion,
++                existingPatchedMicrogVersion = existingPair?.microgVersion,
++                errorMessage = snapshotResult.exceptionOrNull()?.message,
++            )
++        }
++    }
++
++    fun openOneTapHubDialog() {
++        showOneTapYouTubeDialog = true
++        inspectOneTapHubOptions(showDialog = true, force = true)
++    }
++
++    fun dismissOneTapHubDialog() {
++        if (!oneTapHubUiState.working) {
++            showOneTapYouTubeDialog = false
++        }
++    }
++
++    fun startOneTapLocalYouTubePatch() =
++        startOneTapYouTube(OneTapYouTubeMode.LOCAL_INSTALLED)
++
++    fun startOneTapRecommendedYouTubePatch() =
++        startOneTapYouTube(OneTapYouTubeMode.MORPHE_RECOMMENDED)
++
++    private fun startOneTapYouTube(mode: OneTapYouTubeMode) {
++        if (oneTapHubUiState.working) return
++        showOneTapYouTubeDialog = true
++        scope.launch {
++            oneTapHubUiState = oneTapHubUiState.copy(working = true, errorMessage = null)
++            runCatching {
++                runOneTapYouTubeWorkflow(mode)
++            }.onFailure { error ->
++                Log.e(tag, "AutoPatch: one-tap workflow failed", error)
++                oneTapHubUiState = oneTapHubUiState.copy(
++                    checking = false,
++                    working = false,
++                    errorMessage = error.message
++                        ?: app.getString(R.string.one_tap_workflow_failed),
++                )
++                showOneTapYouTubeDialog = true
++            }
++        }
++    }
++
++    /**
++     * Explicit one-tap actions always prepare the verified update assets. This intentionally
++     * bypasses the background-update preference, while keeping signature, package, version,
++     * SDK, and hash verification in the coordinator.
++     */
++    private suspend fun runOneTapYouTubeWorkflow(mode: OneTapYouTubeMode) {
++        var snapshot = ecosystemUpdateCoordinator.refresh(
++            downloadAssets = true,
++            allowUnsafeNetwork = true,
++            forcePrepareMicrog = true,
++        )
++
++        if (snapshot.microg.status == UpdateStatus.DOWNLOADED) {
++            if (!pm.canInstallPackages() && !rootInstaller.isDeviceRooted()) {
++                Log.i(tag, "AutoPatch: waiting for install-unknown-apps permission")
++                resumeOneTapAfterInstallPermission = mode
++                oneTapHubUiState = oneTapHubUiState.copy(working = false)
++                requestInstallPermission()
++                return
++            }
++
++            Log.i(
++                tag,
++                "AutoPatch: installing verified MicroG ${snapshot.microg.availableVersion}",
++            )
++            val installResult = ecosystemUpdateCoordinator.installPrepared(InstallableUpdate.MICROG)
++            check(installResult is InstallResult.Success) {
++                app.getString(R.string.one_tap_microg_install_incomplete)
++            }
++            snapshot = ecosystemUpdateCoordinator.refresh(downloadAssets = false)
++        }
++
++        check(snapshot.microg.status == UpdateStatus.UP_TO_DATE) {
++            snapshot.microg.detail
++                ?: app.getString(R.string.one_tap_microg_prepare_failed)
++        }
++
++        val local = inspectInstalledYouTube()
++        if (mode == OneTapYouTubeMode.LOCAL_INSTALLED) {
++            check(local.version != null) {
++                app.getString(R.string.one_tap_local_not_found)
++            }
++            check(local.compatible) {
++                app.getString(
++                    R.string.one_tap_local_incompatible,
++                    local.version,
++                )
++            }
++        }
++
++        oneTapHubUiState = oneTapHubUiState.copy(
++            checking = false,
++            working = false,
++            localYouTubeVersion = local.version,
++            localYouTubeVersionCode = local.versionCode,
++            localYouTubeCompatible = local.compatible,
++            microgInstalledVersion = snapshot.microg.installedVersion,
++            microgAvailableVersion = snapshot.microg.availableVersion,
++            microgStatus = snapshot.microg.status,
++            errorMessage = null,
++        )
++        showOneTapYouTubeDialog = false
++        start(EcosystemUpdateCoordinator.YOUTUBE_PACKAGE, automaticMode = mode)
++    }
++
++    private suspend fun inspectInstalledYouTube(): LocalYouTubeInspection {
++        val packageInfo = pm.getPackageInfo(EcosystemUpdateCoordinator.YOUTUBE_PACKAGE)
++            ?: return LocalYouTubeInspection(null, null, compatible = false)
++        val version = packageInfo.versionName?.takeUnless(String::isBlank)
++            ?: return LocalYouTubeInspection(null, null, compatible = false)
++        val versionCode = pm.getVersionCode(packageInfo)
++        val sourceExists = packageInfo.applicationInfo
++            ?.sourceDir
++            ?.let(::File)
++            ?.isFile == true
++        val expectedSignatures =
++            appMetadata[EcosystemUpdateCoordinator.YOUTUBE_PACKAGE]
++                ?.signatures
++                .orEmpty()
++        val actualSignatures =
++            pm.getInstalledSignatureHashes(EcosystemUpdateCoordinator.YOUTUBE_PACKAGE)
++        val signatureMatches = expectedSignatures.isEmpty() ||
++            actualSignatures.any(expectedSignatures::contains)
++        val compatible = sourceExists && signatureMatches &&
++            patchBundleRepository
++                .scopedBundleInfo(
++                    EcosystemUpdateCoordinator.YOUTUBE_PACKAGE,
++                    version,
++                    versionCode,
++                )
++                .any { it.enabled && it.compatible.isNotEmpty() }
++        return LocalYouTubeInspection(version, versionCode, compatible)
++    }
++
++    /**
++     * Continues the selected one-tap sequence after Android returns from unknown-apps settings.
++     */
++    fun onInstallAppsPermissionResult(granted: Boolean) {
++        val mode = resumeOneTapAfterInstallPermission ?: return
++        resumeOneTapAfterInstallPermission = null
++        if (!granted) {
++            Log.w(tag, "AutoPatch: install-unknown-apps permission was not granted")
++            oneTapHubUiState = oneTapHubUiState.copy(
++                working = false,
++                errorMessage = app.getString(R.string.one_tap_install_permission_required),
++            )
++            return
++        }
++        startOneTapYouTube(mode)
++    }
++
+     /** Opens [step] in place of those the run went through so far. */
+     private fun advanceTo(step: Screen.RunStep) {
+         question = null
+@@ -297,6 +573,13 @@
+         val allIncompatible = versions.isNotEmpty() && versions.none { it.installableOnDevice() }
+         if (allIncompatible) {
+             showProblem(ApkProblem.NoCompatibleVersions(packageName, appNameFor(packageName)))
++            return
++        }
++
++        // A one-tap request has already chosen its source: the installed build or the
++        // recommendation from the version catalog. Do not replace it with a different APK.
++        if (session?.automaticMode != null) {
++            findApkOnDevice(packageName)
+             return
+         }
+ 
+@@ -379,17 +662,181 @@
+                 hiddenSources = hidden,
+                 useMount = installerManager.mountsByDefault()
+             )
+-            applyInstalledAppSource(installedJob.await(), offersApk = expertMode)
++            val installed = installedJob.await()
++            applyInstalledAppSource(installed, offersApk = expertMode || session?.automaticMode != null)
++            if (session?.automaticMode == OneTapYouTubeMode.LOCAL_INSTALLED) {
++                val info = session?.installedApk
++                if (info == null) {
++                    val message = if (installed.hasStockInstall) {
++                        app.getString(
++                            R.string.one_tap_local_incompatible,
++                            installed.version ?: oneTapHubUiState.localYouTubeVersion.orEmpty()
++                        )
++                    } else app.getString(R.string.one_tap_local_not_found)
++                    oneTapFailed(message)
++                    return@coroutineScope
++                }
++                val uid = versionsOf(packageName).firstOrNull {
++                    it.target.version == info.version && it.target.supports(info.version, info.versionCode)
++                }?.bundleUid
++                session = session?.copy(bundleUid = uid)
++            }
+         }
+ 
+         val current = session ?: return
+-        val shouldAutoUseSaved = !expertMode &&
+-                current.savedApk?.isCopyOf(current.selectedVersion) == true
+-
+-        if (shouldAutoUseSaved) {
+-            useSavedApk()
+-        } else {
+-            advanceTo(Screen.ApkSource())
++        val mode = current.automaticMode
++        val recommended = current.recommendedVersion?.version
++        val saved = current.savedApk
++        when {
++            expertMode || mode == null || packageName != EcosystemUpdateCoordinator.YOUTUBE_PACKAGE ->
++                advanceTo(Screen.ApkSource())
++
++            OneTapSourcePolicy.useInstalled(mode, current.installedApk?.version, recommended) ->
++                useInstalledApk()
++
++            mode == OneTapYouTubeMode.LOCAL_INSTALLED ->
++                oneTapFailed(app.getString(R.string.one_tap_local_not_found))
++
++            saved?.isCopyOf(current.selectedVersion) == true &&
++                OneTapSourcePolicy.useSaved(mode, saved.version, recommended) ->
++                useSavedApk()
++
++            OneTapSourcePolicy.downloadRecommended(mode) -> {
++                if (!apkWork.during { downloadAndProcessAutomaticYouTubeSource() }) {
++                    oneTapFailed(app.getString(R.string.one_tap_download_failed))
++                }
++            }
++
++            else -> advanceTo(Screen.ApkSource())
++        }
++    }
++
++    private fun oneTapFailed(message: String) {
++        endRun()
++        oneTapHubUiState = oneTapHubUiState.copy(working = false, errorMessage = message)
++        showOneTapYouTubeDialog = true
++    }
++
++    /**
++     * Resolves, downloads, verifies, and stores the exact YouTube build declared by the
++     * currently loaded patch bundle. Returns false so callers can expose the manual fallback.
++     */
++    private suspend fun downloadAndProcessAutomaticYouTubeSource(): Boolean {
++        val current = session ?: return false
++        val sourceTargets = current.compatibleVersions.map { entry ->
++            YouTubeVersionBuild(
++                version = entry.target.version,
++                bundleUid = entry.bundleUid,
++                versionCodes = entry.buildCodes,
++                codesByAbi = entry.target.versionCodes.orEmpty().mapKeys {
++                    YouTubeSourceResolver.abiName(it.key.name)
++                },
++            )
++        }
++        var candidates = YouTubeSourceResolver.resolveWithPinnedFallback(
++            deviceAbis = Build.SUPPORTED_ABIS.toList(),
++            recommendedVersion = current.recommendedVersion?.version,
++            selectedBundleUid = current.bundleUid,
++            compatibleVersions = sourceTargets,
++            allowPinnedFallback = isInstalledVersionCompatible(
++                BuildConfig.BUNDLED_YOUTUBE_SOURCE_VERSION,
++                BuildConfig.BUNDLED_YOUTUBE_SOURCE_VERSION_CODE.toLong(),
++            ),
++            pinnedVersion = BuildConfig.BUNDLED_YOUTUBE_SOURCE_VERSION,
++            pinnedVersionCode = BuildConfig.BUNDLED_YOUTUBE_SOURCE_VERSION_CODE,
++            pinnedSha256 = BuildConfig.BUNDLED_YOUTUBE_SOURCE_SHA256,
++        )
++        if (candidates.isEmpty() && YouTubeSourceResolver.mayDiscoverBuildCodes(
++                current.recommendedVersion?.version, current.bundleUid, sourceTargets,
++            )) {
++            try {
++                candidates = verifiedYouTubeSourceDownloader.discoverCandidates(
++                    requireNotNull(current.recommendedVersion?.version),
++                )
++            } catch (error: CancellationException) {
++                throw error
++            } catch (error: Exception) {
++                Log.w(tag, "AutoPatch: compatible source discovery unavailable", error)
++            }
++        }
++        val bundleExpectedSignatures =
++            appMetadata[EcosystemUpdateCoordinator.YOUTUBE_PACKAGE]?.signatures
++                .orEmpty()
++        val expectedSignatures = bundleExpectedSignatures.ifEmpty {
++            setOf(BuildConfig.BUNDLED_YOUTUBE_SIGNER_SHA256)
++        }
++        if (candidates.isEmpty() || expectedSignatures.isEmpty()) {
++            Log.w(
++                tag,
++                "AutoPatch: exact YouTube versionCode or trusted signer metadata is unavailable; " +
++                    "using the manual source flow"
++            )
++            return false
++        }
++
++        automaticYouTubeDownloadProgressPercent = 0
++        try {
++            for (candidate in candidates) {
++                Log.i(
++                    tag,
++                    "AutoPatch: downloading original YouTube ${candidate.version} " +
++                        "(${candidate.versionCode})"
++                )
++                val result = verifiedYouTubeSourceDownloader.download(
++                    candidate = candidate,
++                    expectedSignerSha256 = expectedSignatures,
++                    onProgress = { bytesRead, contentLength ->
++                        val percent = contentLength
++                            ?.takeIf { it > 0L }
++                            ?.let { ((bytesRead * 100L) / it).coerceIn(0L, 100L).toInt() }
++                        if (percent != null) {
++                            scope.launch(Dispatchers.Main.immediate) {
++                                automaticYouTubeDownloadProgressPercent = percent
++                            }
++                        }
++                    },
++                )
++                when (result) {
++                    is YouTubeSourceDownloadResult.Failure -> {
++                        Log.w(
++                            tag,
++                            "AutoPatch: rejected YouTube ${candidate.version} " +
++                                "(${candidate.versionCode}): ${result.reason}",
++                            result.cause,
++                        )
++                    }
++
++                    is YouTubeSourceDownloadResult.Success -> {
++                        val source = result.source
++                        Log.i(
++                            tag,
++                            "AutoPatch: verified YouTube ${source.version} " +
++                                "(${source.versionCode}) sha256=${source.sha256}"
++                        )
++                        val savedFile = originalApkRepository.saveOriginalApk(
++                            packageName = source.packageName,
++                            version = source.version,
++                            sourceFile = source.file,
++                        )
++                        val selected = SelectedApp.Local(
++                            packageName = source.packageName,
++                            version = source.version,
++                            versionCode = source.versionCode,
++                            file = savedFile ?: source.file,
++                            temporary = savedFile == null,
++                        )
++                        if (savedFile != null) source.file.delete()
++                        // Run steps such as choosing the install mode need the same verified file.
++                        hold(selected)
++                        processSelectedApp(selected, apkCertificates = source.signerSha256)
++                        return true
++                    }
++                }
++            }
++            messages.show(R.string.one_tap_download_failed)
++            return false
++        } finally {
++            automaticYouTubeDownloadProgressPercent = null
+         }
+     }
+ 
+@@ -405,9 +852,16 @@
+                 installedVersion = source.version,
+                 installedApk = source.apk
+                     .takeIf { offersApk }
+-                    .patchableBy(current.compatibleVersions)
++                    ?.takeIf { isInstalledVersionCompatible(it.version, it.versionCode) }
+             )
+         }
++    }
++
++    private fun isInstalledVersionCompatible(version: String, versionCode: Long?): Boolean {
++        val current = session ?: return false
++        return current.compatibleVersions.filter {
++            current.bundleUid == null || it.bundleUid == current.bundleUid
++        }.patchableAt(version, versionCode)
+     }
+ 
+     override fun selectVersion(version: BundledAppTarget) {
+@@ -900,6 +1354,7 @@
+         allowIncompatible: Boolean,
+         scope: Set<Int>
+     ) {
++        showOneTapYouTubeDialog = false
+         val run = Screen.Patcher(
+             PatcherInput(
+                 selectedApp = selectedApp,

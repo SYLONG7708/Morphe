@@ -1,0 +1,20 @@
+--- a/gradle/libs.versions.toml
++++ b/gradle/libs.versions.toml
+@@ -22,4 +22,5 @@
+ libsu = "6.0.0"
+ licensee = "1.14.1"
++morphe-library = "1.4.0"
+ morphe-patcher = "2.10.0"
+ navigation3 = "1.2.2"
+@@ -53,4 +54,5 @@
+ compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
+ compose-ui = { group = "androidx.compose.ui", name = "ui" }
++compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+ compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+ navigation3-runtime = { group = "androidx.navigation3", name = "navigation3-runtime", version.ref = "navigation3" }
+@@ -72,4 +74,5 @@
+ 
+ # Patcher
++apksig = { group = "com.android.tools.build", name = "apksig", version.ref = "android-gradle-plugin" }
+ arsclib = { module = "com.github.MorpheApp:ARSCLib", version.ref = "arsclib" }
+ morphe-patcher = { group = "app.morphe", name = "morphe-patcher", version.ref = "morphe-patcher" }

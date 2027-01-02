@@ -1,0 +1,71 @@
+--- a/app/src/main/java/app/morphe/manager/ui/screen/home/OneTapYouTubeDialog.kt
++++ b/app/src/main/java/app/morphe/manager/ui/screen/home/OneTapYouTubeDialog.kt
+@@ -34,13 +34,10 @@
+ import app.morphe.manager.R
+ import app.morphe.manager.domain.update.UpdateStatus
+ import app.morphe.manager.ui.screen.shared.AppDialog
+-import app.morphe.manager.ui.screen.shared.DialogHostScope
+-import app.morphe.manager.ui.screen.shared.LocalDialogSecondaryTextColor
+-import app.morphe.manager.ui.screen.shared.LocalDialogTextColor
+ import app.morphe.manager.ui.viewmodel.OneTapHubUiState
+ 
+ @Composable
+-fun DialogHostScope.OneTapYouTubeDialog(
++fun OneTapYouTubeDialog(
+     state: OneTapHubUiState,
+     onUseLocal: () -> Unit,
+     onUseRecommended: () -> Unit,
+@@ -50,7 +47,7 @@
+     AppDialog(
+         onDismissRequest = onDismiss,
+         title = stringResource(R.string.one_tap_title),
+-        dismissOnClickOutside = false,
++        dismissOnTapBeside = false,
+         footer = {
+             Row(
+                 modifier = Modifier.fillMaxWidth(),
+@@ -75,7 +72,7 @@
+         Text(
+             text = stringResource(R.string.one_tap_description),
+             style = MaterialTheme.typography.bodyMedium,
+-            color = LocalDialogSecondaryTextColor.current,
++            color = MaterialTheme.colorScheme.onSurfaceVariant,
+         )
+         Spacer(Modifier.height(16.dp))
+ 
+@@ -89,7 +86,7 @@
+                 Text(
+                     text = stringResource(R.string.one_tap_checking),
+                     modifier = Modifier.padding(start = 12.dp),
+-                    color = LocalDialogTextColor.current,
++                    color = MaterialTheme.colorScheme.onSurface,
+                 )
+             }
+             return@AppDialog
+@@ -197,7 +194,7 @@
+             Text(
+                 text = stringResource(R.string.one_tap_preparing),
+                 style = MaterialTheme.typography.bodySmall,
+-                color = LocalDialogSecondaryTextColor.current,
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 modifier = Modifier.padding(top = 8.dp),
+             )
+         }
+@@ -242,7 +239,7 @@
+                     text = title,
+                     style = MaterialTheme.typography.titleSmall,
+                     fontWeight = FontWeight.SemiBold,
+-                    color = LocalDialogTextColor.current,
++                    color = MaterialTheme.colorScheme.onSurface,
+                 )
+                 Text(
+                     text = value,
+@@ -253,7 +250,7 @@
+             Text(
+                 text = detail,
+                 style = MaterialTheme.typography.bodySmall,
+-                color = LocalDialogSecondaryTextColor.current,
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
+             )
+         }
+     }

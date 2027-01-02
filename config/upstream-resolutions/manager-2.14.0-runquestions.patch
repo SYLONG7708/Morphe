@@ -1,0 +1,50 @@
+--- a/app/src/main/java/app/morphe/manager/ui/screen/home/RunQuestions.kt
++++ b/app/src/main/java/app/morphe/manager/ui/screen/home/RunQuestions.kt
+@@ -38,7 +38,20 @@
+ 
+     val installAppsPermissionLauncher = rememberLauncherForActivityResult(
+         contract = RequestInstallAppsContract
+-    ) { homeViewModel.showAndroid11Dialog = false }
++    ) {
++        homeViewModel.showAndroid11Dialog = false
++        flow.onInstallAppsPermissionResult(context.packageManager.canRequestPackageInstalls())
++    }
++
++    if (flow.showOneTapYouTubeDialog && !homeViewModel.showAndroid11Dialog) {
++        OneTapYouTubeDialog(
++            state = flow.oneTapHubUiState,
++            onUseLocal = flow::startOneTapLocalYouTubePatch,
++            onUseRecommended = flow::startOneTapRecommendedYouTubePatch,
++            onRefresh = flow::openOneTapHubDialog,
++            onDismiss = flow::dismissOneTapHubDialog
++        )
++    }
+ 
+     // Android 11 Dialog
+     if (homeViewModel.showAndroid11Dialog) {
+@@ -47,7 +60,10 @@
+             message = stringResource(R.string.android_11_bug_dialog_description),
+             primaryText = stringResource(R.string.continue_),
+             onConfirm = { installAppsPermissionLauncher.launch(context.packageName) },
+-            onDismiss = { homeViewModel.showAndroid11Dialog = false },
++            onDismiss = {
++                homeViewModel.showAndroid11Dialog = false
++                flow.onInstallAppsPermissionResult(false)
++            },
+             isPrimaryDestructive = false
+         )
+     }
+@@ -84,7 +100,12 @@
+         }
+     }
+ 
+-    if (flow.isProcessingApk) ProcessingApkOverlay()
++    if (flow.isProcessingApk) {
++        BusyOverlay(
++            caption = stringResource(R.string.processing_apk),
++            counter = flow.automaticYouTubeDownloadProgressPercent?.let { "$it%" }
++        )
++    }
+ }
+ 
+ /** Holds the app while an APK given to a run is read and checked in the background. */

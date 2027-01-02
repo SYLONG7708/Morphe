@@ -1,0 +1,25 @@
+--- a/app/src/main/java/app/morphe/manager/ui/screen/settings/AppearanceSettings.kt
++++ b/app/src/main/java/app/morphe/manager/ui/screen/settings/AppearanceSettings.kt
+@@ -42,6 +42,22 @@
+     SettingsColumn {
+         LookSection(themeViewModel, onOpen)
+         DisplaySection(themeViewModel, onOpen)
++        val groupPatchesByCategory by themeViewModel.prefs.groupPatchesByCategory.getAsState()
++        SettingsSection(
++            title = stringResource(R.string.settings_appearance_patch_list),
++            icon = MaterialSymbols.Rounded.Extension
++        ) {
++            SettingsGroup {
++                SettingsSwitchItem(
++                    title = stringResource(R.string.settings_appearance_patch_categories),
++                    subtitle = stringResource(R.string.settings_appearance_patch_categories_description),
++                    icon = MaterialSymbols.Rounded.Category,
++                    checked = groupPatchesByCategory,
++                    onToggle = { themeViewModel.toggleGroupPatchesByCategory(groupPatchesByCategory) }
++                )
++            }
++        }
++
+         HomeScreenSection(themeViewModel, onOpen)
+     }
+ }

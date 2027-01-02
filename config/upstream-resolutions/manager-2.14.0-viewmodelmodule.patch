@@ -1,0 +1,38 @@
+--- a/app/src/main/java/app/morphe/manager/di/ViewModelModule.kt
++++ b/app/src/main/java/app/morphe/manager/di/ViewModelModule.kt
+@@ -83,6 +83,34 @@
+     factoryOf(::HomeApps)
+     factoryOf(::HomeSources)
+     factoryOf(::HomeSourceList)
+-    factoryOf(::PatchFlow)
++    // PatchFlow takes more arguments than the factoryOf overloads support.
++    factory {
++        PatchFlow(
++            scope = get(),
++            navigator = get(),
++            app = androidApplication(),
++            messages = get(),
++            patchBundleRepository = get(),
++            sourceMuteRepository = get(),
++            savedConfiguration = get(),
++            prefs = get(),
++            installerManager = get(),
++            batchPatchCoordinator = get(),
++            workerRepository = get(),
++            downloadUrlResolver = get(),
++            localApkSources = get(),
++            apks = get(),
++            compatibleVersions = get(),
++            selectionPanel = get(),
++            patcherProcesses = get(),
++            ecosystemUpdateCoordinator = get(),
++            verifiedYouTubeSourceDownloader = get(),
++            pm = get(),
++            rootInstaller = get(),
++            originalApkRepository = get(),
++            runPlanner = get(),
++            downloadedApkFinder = get()
++        )
++    }
+     factoryOf(::PatchFlowApks)
+ }
